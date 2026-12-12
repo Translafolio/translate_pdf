@@ -26,6 +26,7 @@ from .background_color import sample_background_color
 from .box_font_size import size_visual_placements
 from .font_coverage import missing_glyph_codepoints, replace_unsupported_glyphs
 from .lettering_fit import lettering_candidates, overlaps_preserved_lettering
+from .lettering_inpaint import inpaint_scanned_lettering, is_scanned_page
 from .lettering_story import (
     _fit_lettering_story,
     _lettering_archive,
@@ -35,12 +36,15 @@ from .lettering_story import (
 )
 from .lettering_style import apply_lettering_emphasis
 from .llm_layout import evaluate_page_layout
+from .native_glyph_erasure import cover_native_glyphs
 from .native_label_bounds import align_native_label_erasure
 from .native_source_bounds import align_native_source_bounds
 from .native_text_layout import build_native_text_layout
 from .ocr_layout_fallback import build_ocr_layout_fallback
+from .scanned_bubbles import snap_scanned_bubbles
 from .scanned_rows import measured_scan_layout
 from .scanned_text_erasure import align_scanned_text_erasure
+from .stray_placements import anchor_stray_placements
 from .text_enclosures import enclosed_text_boxes
 from .vertical_columns import native_vertical_columns
 
@@ -79,6 +83,15 @@ def render_visual_page(
         return {"placements": [], "requested_placements": [], "fallbacks": []}
 
     requested_placements = placements.copy()
+    if layout_source == "visual":
+        placements = anchor_stray_placements(placements, ocr_page)
+    if (
+        not original_rotation
+        and layout_source in {"visual", "ocr_boxes"}
+        and is_scanned_page(page)
+    ):
+        # Model boxes drift on scans; later steps use the snapped OCR bounds too.
+        placements, ocr_page = snap_scanned_bubbles(page, placements, ocr_page)
     placements, layout_source, enclosures = _refine_page_layout(
         page,
         ocr_page,
@@ -225,6 +238,8 @@ def _align_page_erasure(
     if layout_source not in {"visual", "ocr_boxes"}:
         return placements
     placements = align_native_label_erasure(page, placements, ocr_page)
+    if not original_rotation:
+        placements = cover_native_glyphs(page, placements, ocr_page)
     if layout_source == "visual" and not original_rotation:
         return align_scanned_text_erasure(page, placements, ocr_page)
     return placements
@@ -468,21 +483,25 @@ def _preserve_overlapping_placements(
 def _erase_source_lettering(
     page: pymupdf.Page, fitted: list[LetteringFit], config: Text2PdfConfig
 ) -> None:
+    regions = [region for fit in fitted for region in fit.placement.erase_regions]
+    # Scans have no glyph objects to remove. Remove only the lettering ink so
+    # bubble borders and artwork stay intact; flat boxes remain the fallback.
+    if config.preserve_style and is_scanned_page(page):
+        regions = inpaint_scanned_lettering(page, regions)
     redactions: list[tuple[pymupdf.Rect, str]] = []
-    for fit in fitted:
-        for region in fit.placement.erase_regions:
-            rect = pymupdf.Rect(
-                region.x, region.y, region.x + region.width, region.y + region.height
-            )
-            background = (
-                sample_background_color(page, rect)
-                if config.preserve_style
-                else config.background_color
-            )
-            redactions.append((rect, background))
+    for region in regions:
+        rect = pymupdf.Rect(
+            region.x, region.y, region.x + region.width, region.y + region.height
+        )
+        background = (
+            sample_background_color(page, rect)
+            if config.preserve_style
+            else config.background_color
+        )
+        redactions.append((rect, background))
     for rect, background in redactions:
         page.add_redact_annot(rect, fill=_rgb(background), cross_out=False)
-    if fitted:
+    if redactions:
         page.apply_redactions(
             images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
             graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,

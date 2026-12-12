@@ -70,3 +70,17 @@ def test_image_bound_reduces_pathological_aspect_ratios() -> None:
         (width + llm_image.LLM_IMAGE_PATCH_SIZE - 1) // llm_image.LLM_IMAGE_PATCH_SIZE
     ) * ((height + llm_image.LLM_IMAGE_PATCH_SIZE - 1) // llm_image.LLM_IMAGE_PATCH_SIZE)
     assert patches <= llm_image.LLM_IMAGE_MAX_PATCHES
+
+
+def test_image_part_asks_openai_models_for_high_detail() -> None:
+    assert llm_image.llm_image_part("data:image/png;base64,x", "openai/gpt-6-luna") == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,x", "detail": "high"},
+    }
+    assert llm_image.llm_image_part("data:image/png;base64,x", "anthropic/claude") == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,x"},
+    }
+    assert llm_image.llm_image_part("data:image/png;base64,x", None)["image_url"] == {
+        "url": "data:image/png;base64,x"
+    }

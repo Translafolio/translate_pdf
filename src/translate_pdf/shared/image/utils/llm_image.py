@@ -4,6 +4,10 @@ from io import BytesIO
 from math import ceil, sqrt
 
 import pymupdf
+from litellm.types.llms.openai import (
+    ChatCompletionImageObject,
+    ChatCompletionImageUrlObject,
+)
 from PIL import Image
 
 from ..model.constant import (
@@ -13,6 +17,7 @@ from ..model.constant import (
     LLM_IMAGE_MAX_BYTES,
     LLM_IMAGE_MAX_DIMENSION,
     LLM_IMAGE_MAX_PATCHES,
+    LLM_IMAGE_OPENAI_DETAIL,
     LLM_IMAGE_OPENAI_MAX_BYTES,
     LLM_IMAGE_OPENAI_MAX_DIMENSION,
     LLM_IMAGE_OPENAI_MODEL_PREFIXES,
@@ -25,19 +30,38 @@ from ..model.constant import (
 logger = logging.getLogger(__name__)
 
 
+def llm_image_part(image_url: str, model: str | None) -> ChatCompletionImageObject:
+    """Build a message image part, with the detail level the model needs."""
+    image: ChatCompletionImageUrlObject = {"url": image_url}
+    if _is_openai_model(model):
+        image["detail"] = LLM_IMAGE_OPENAI_DETAIL
+    return {"type": "image_url", "image_url": image}
+
+
+def _is_openai_model(model: str | None) -> bool:
+    return (model or "").removeprefix("openai/").startswith(
+        LLM_IMAGE_OPENAI_MODEL_PREFIXES
+    )
+
+
 def render_llm_page_image(
-    page: pymupdf.Page, dpi: int, *, model: str | None = None
+    page: pymupdf.Page,
+    dpi: int,
+    *,
+    model: str | None = None,
+    clip: pymupdf.Rect | None = None,
 ) -> str:
-    """Render a bounded page image and encode it entirely in memory."""
+    """Render a bounded page image, or the clipped part, entirely in memory."""
     if dpi < 1:
         raise ValueError("LLM image DPI must be positive")
     max_dimension = LLM_IMAGE_MAX_DIMENSION
     max_bytes = LLM_IMAGE_MAX_BYTES
-    if (model or "").removeprefix("openai/").startswith(LLM_IMAGE_OPENAI_MODEL_PREFIXES):
+    if _is_openai_model(model):
         max_dimension = LLM_IMAGE_OPENAI_MAX_DIMENSION
         max_bytes = LLM_IMAGE_OPENAI_MAX_BYTES
-    requested_width = ceil(page.rect.width * dpi / PDF_POINTS_PER_INCH)
-    requested_height = ceil(page.rect.height * dpi / PDF_POINTS_PER_INCH)
+    area = page.rect if clip is None else clip
+    requested_width = ceil(area.width * dpi / PDF_POINTS_PER_INCH)
+    requested_height = ceil(area.height * dpi / PDF_POINTS_PER_INCH)
     width, height = _bounded_size(
         requested_width, requested_height, max_dimension=max_dimension
     )
@@ -47,7 +71,10 @@ def render_llm_page_image(
         width / requested_width, height / requested_height
     )
     pixmap = page.get_pixmap(
-        matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False
+        matrix=pymupdf.Matrix(zoom, zoom),
+        colorspace=pymupdf.csRGB,
+        alpha=False,
+        clip=clip,
     )
     with Image.frombytes(
         "RGB", (pixmap.width, pixmap.height), pixmap.samples

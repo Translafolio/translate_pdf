@@ -11,7 +11,8 @@ from ...shared.database.utils.text2pdf_repository import (
     save_cached_text2pdf_layout,
 )
 from ...shared.document.model.document_type import DocumentType
-from ...shared.image.utils.llm_image import render_llm_page_image
+from ...shared.image.model.constant import LLM_IMAGE_SETTINGS
+from ...shared.image.utils.llm_image import llm_image_part, render_llm_page_image
 from ...shared.litellm.model.llm_config import LlmConfig
 from ...shared.litellm.utils.completion import complete
 from ...shared.litellm.utils.payload import compact_json
@@ -31,6 +32,7 @@ from ..model.text2pdf_config import Text2PdfConfig
 from .box_font_size import uses_non_latin_script
 from .font_coverage import build_font_coverage, validate_layout_font_coverage
 from .layout_response import build_layout_response_format, parse_layout_placements
+from .source_lettering import keeps_source_lettering
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,11 @@ def evaluate_page_layout(
     *,
     layout_cache_enabled: bool = True,
 ) -> list[LayoutPlacement]:
-    items, expected_ids = _collect_layout_items(ocr_page, translated_page)
+    items, expected_ids = _collect_layout_items(
+        ocr_page,
+        translated_page,
+        translate_artwork_lettering=config.translate_artwork_lettering,
+    )
     if not expected_ids:
         return []
     if not fonts:
@@ -114,6 +120,8 @@ def evaluate_page_layout(
 def _collect_layout_items(
     ocr_page: PageMetadata,
     translated_page: TranslatedPageMetadata,
+    *,
+    translate_artwork_lettering: bool = False,
 ) -> tuple[list[dict[str, object]], set[int]]:
     items: list[dict[str, object]] = []
     expected_ids: set[int] = set()
@@ -122,11 +130,16 @@ def _collect_layout_items(
     ):
         if source.text != translated.translation.source_text:
             raise ValueError("OCR and translation source text do not match")
+        if keeps_source_lettering(
+            source, translate_artwork_lettering=translate_artwork_lettering
+        ):
+            continue
         if source.text.strip() and translated.translation.translation.strip():
             expected_ids.add(span_id)
             items.append(
                 {
                     "id": span_id,
+                    **({"kind": source.kind.value} if source.kind else {}),
                     "source_text": source.text,
                     "translated_text": translated.translation.translation,
                     "fitToBox": uses_non_latin_script(source.text)
@@ -198,7 +211,7 @@ def _request_layout_placements(
                     "role": "user",
                     "content": [
                         {"type": "text", "text": request_text},
-                        {"type": "image_url", "image_url": {"url": image_url}},
+                        llm_image_part(image_url, llm_config.model),
                     ],
                 },
             ],
@@ -308,6 +321,7 @@ def _layout_cache_key(
         "payload": payload,
         "response_format": response_format,
         "image_sha256": hashlib.sha256(image_url.encode("utf-8")).hexdigest(),
+        "image_processing": LLM_IMAGE_SETTINGS,
         "fonts": [
             {
                 "family": font.family,

@@ -56,7 +56,7 @@ from translate_pdf.text2pdf.utils.final_pdf_cache import (
 logger = logging.getLogger("translate_pdf.main")
 
 # Input document: INPUT_DIRECTORY / "<DOCUMENT_NAME>.pdf".
-DOCUMENT_NAME = "DOCUMENT_NAME"
+DOCUMENT_NAME = "ONE_PIECE_1200"
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 

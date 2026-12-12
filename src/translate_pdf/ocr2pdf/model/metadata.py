@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import TypedDict
 
 from ...shared.litellm.model.token_usage import TokenUsage
+from .text_region_kind import TextRegionKind
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,8 @@ class TextMetadata:
     font_family: str | None
     font_size: str
     bounding_box: BoundingBox
+    # Only visual OCR classifies regions; other providers leave this unset.
+    kind: TextRegionKind | None = None
 
 
 @dataclass(frozen=True)

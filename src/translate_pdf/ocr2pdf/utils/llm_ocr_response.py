@@ -4,6 +4,8 @@ from typing import cast
 
 from ..model.constant import LLM_OCR_NORMALIZED_PAGE_SIZE
 from ..model.metadata import BoundingBox, TextMetadata
+from ..model.text_region_kind import TextRegionKind
+from .text_region_kind import parse_text_region_kind
 
 
 def build_llm_ocr_response_format() -> dict[str, object]:
@@ -21,6 +23,10 @@ def build_llm_ocr_response_format() -> dict[str, object]:
                             "type": "object",
                             "properties": {
                                 "text": {"type": "string", "minLength": 1},
+                                "kind": {
+                                    "type": "string",
+                                    "enum": [kind.value for kind in TextRegionKind],
+                                },
                                 "fontFamily": {"type": ["string", "null"]},
                                 "fontSize": {"type": "number", "exclusiveMinimum": 0},
                                 "boundingBox": {
@@ -37,7 +43,13 @@ def build_llm_ocr_response_format() -> dict[str, object]:
                                     "additionalProperties": False,
                                 },
                             },
-                            "required": ["text", "fontFamily", "fontSize", "boundingBox"],
+                            "required": [
+                                "text",
+                                "kind",
+                                "fontFamily",
+                                "fontSize",
+                                "boundingBox",
+                            ],
                             "additionalProperties": False,
                         },
                     },
@@ -83,6 +95,7 @@ def _parse_text_metadata(
     page_bounds: BoundingBox,
 ) -> TextMetadata:
     text = _as_nonempty_string(span.get("text"), "LLM OCR span text")
+    kind = parse_text_region_kind(span.get("kind"))
     font_family = _as_optional_font_family(span.get("fontFamily"))
     font_size = _as_positive_number(span.get("fontSize"), "LLM OCR font size")
     normalized_box = _as_mapping(
@@ -110,6 +123,7 @@ def _parse_text_metadata(
             width=page_bounds.width * width / LLM_OCR_NORMALIZED_PAGE_SIZE,
             height=page_bounds.height * height / LLM_OCR_NORMALIZED_PAGE_SIZE,
         ),
+        kind=kind,
     )
 
 

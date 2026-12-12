@@ -9,6 +9,7 @@ from ..model.layout_placement import LayoutPlacement
 from ..model.text2pdf_config import Text2PdfConfig
 from .background_color import sample_background_color
 from .font_coverage import build_font_coverage
+from .source_lettering import keeps_source_lettering
 
 
 def build_ocr_layout_fallback(
@@ -25,7 +26,11 @@ def build_ocr_layout_fallback(
             for index, (source, translated) in enumerate(
                 zip(ocr_page.text, translated_page.text, strict=True)
             )
-            if source.text.strip() and translated.translation.translation.strip()
+            if source.text.strip()
+            and translated.translation.translation.strip()
+            and not keeps_source_lettering(
+                source, translate_artwork_lettering=config.translate_artwork_lettering
+            )
         },
     )
     placements: list[LayoutPlacement] = []
@@ -33,7 +38,13 @@ def build_ocr_layout_fallback(
         zip(ocr_page.text, translated_page.text, strict=True)
     ):
         text = translated.translation.translation
-        if not source.text.strip() or not text.strip():
+        if (
+            not source.text.strip()
+            or not text.strip()
+            or keeps_source_lettering(
+                source, translate_artwork_lettering=config.translate_artwork_lettering
+            )
+        ):
             continue
         bounds = source.bounding_box
         rect = (
