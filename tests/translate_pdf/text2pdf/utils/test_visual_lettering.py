@@ -824,3 +824,40 @@ def test_layout_refinement_prefers_native_source_bounds(
         )
 
     assert result == (native, "native_source_bounds", {})
+
+
+def test_scanned_page_snaps_bubbles_and_inpaints_before_redaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=200, height=100)
+    ocr_page, translated = _pages("one")
+    config = Text2PdfConfig(preserve_style=True)
+    placement = _placement()
+    snapped = replace(placement, bounding_box=BoundingBox(12, 12, 70, 26))
+    monkeypatch.setattr(visual_lettering, "is_scanned_page", lambda page: True)
+    monkeypatch.setattr(visual_lettering, "evaluate_page_layout", lambda *args, **kwargs: [placement])
+    snaps: list[list[LayoutPlacement]] = []
+    monkeypatch.setattr(
+        visual_lettering,
+        "snap_scanned_bubbles",
+        lambda page, placements, ocr: snaps.append(placements) or ([snapped], ocr),
+    )
+    monkeypatch.setattr(visual_lettering, "_refine_page_layout", lambda *args, **kwargs: (args[3], "visual", {}))
+    monkeypatch.setattr(visual_lettering, "_fit_lettering", lambda *args, **kwargs: _fit(args[1], config))
+    inpainted: list[list[BoundingBox]] = []
+    monkeypatch.setattr(
+        visual_lettering,
+        "inpaint_scanned_lettering",
+        lambda page, regions: inpainted.append(list(regions)) or [],
+    )
+    monkeypatch.setattr(visual_lettering, "_insert_lettering", lambda *args, **kwargs: 10)
+
+    visual_lettering.render_visual_page(
+        page, ocr_page, translated, config, (_font(),), DocumentType.MANGA, LlmConfig("layout")
+    )
+
+    assert snaps == [[placement]]
+    assert inpainted == [[snapped.erase_regions[0]]]
+    assert page.first_annot is None
+    document.close()

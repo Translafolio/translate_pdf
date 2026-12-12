@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Self
 
+import pymupdf
 import pytest
 
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
@@ -21,7 +22,7 @@ from translate_pdf.ocr2pdf.providers.llm_ocr.llm_ocr_provider import (
 
 class FakePage:
     number = 1
-    rect = SimpleNamespace(x0=5, y0=7, width=100, height=200)
+    rect = pymupdf.Rect(5, 7, 105, 207)
 
 
 class FakeDocument:
@@ -82,13 +83,24 @@ def test_page_count_iteration_and_requested_page_validation(
 def test_page_image_rendering_builds_absolute_page_bounds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(llm_module, "render_llm_page_image", lambda *args, **kwargs: "data:image/png;base64,x")
+    clips: list[object] = []
+    monkeypatch.setattr(
+        llm_module,
+        "render_llm_page_image",
+        lambda *args, **kwargs: clips.append(kwargs["clip"]) or "data:image/png;base64,x",
+    )
     monkeypatch.setattr(llm_module.pymupdf, "set_messages", lambda **_: None)
 
-    url, bounds = LlmOcrProvider._render_page_image(FakePage(), OCRConfig(), "model")
+    url = LlmOcrProvider._render_page_image(
+        FakePage(), OCRConfig(), BoundingBox(5, 7, 100, 200), "model"
+    )
+    band = LlmOcrProvider._render_page_image(
+        FakePage(), OCRConfig(), BoundingBox(5, 7, 100, 120), "model"
+    )
 
     assert url.startswith("data:image/png")
-    assert bounds == BoundingBox(5, 7, 100, 200)
+    assert band.startswith("data:image/png")
+    assert clips == [None, pymupdf.Rect(5, 7, 105, 127)]
 
 
 def test_read_image_retries_validation_then_parses_response(
@@ -100,7 +112,7 @@ def test_read_image_retries_validation_then_parses_response(
     monkeypatch.setattr(
         provider,
         "_request_image",
-        lambda image, language, bounds, correction: calls.append(correction)
+        lambda image, language, bounds, correction, band_position: calls.append(correction)
         or next(answers),
     )
 
@@ -187,8 +199,8 @@ def test_extract_page_success_and_non_fallbackable_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = LlmOcrProvider(LlmOcrConfig())
-    monkeypatch.setattr(provider, "_render_page_image", lambda *args: ("image", BoundingBox(0, 0, 10, 10)))
-    monkeypatch.setattr(provider, "_read_image", lambda *args: [_span(), _span("second")])
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    monkeypatch.setattr(provider, "_read_image", lambda *args, **kwargs: [_span(), _span("second")])
     page = FakePage()
     ocr_config = OCRConfig()
 
@@ -197,7 +209,7 @@ def test_extract_page_success_and_non_fallbackable_error(
     assert result.ocr_attempted
 
     error = LlmOcrResponseError("cannot retry", retryable=False)
-    monkeypatch.setattr(provider, "_read_image", lambda *args: (_ for _ in ()).throw(error))
+    monkeypatch.setattr(provider, "_read_image", lambda *args, **kwargs: (_ for _ in ()).throw(error))
     page = FakePage()
     ocr_config = OCRConfig()
     with pytest.raises(LlmOcrResponseError) as raised:
@@ -210,11 +222,11 @@ def test_extract_page_returns_rapidocr_fallback(
     monkeypatch: pytest.MonkeyPatch, fallback_result: OcrResult
 ) -> None:
     provider = LlmOcrProvider(LlmOcrConfig())
-    monkeypatch.setattr(provider, "_render_page_image", lambda *args: ("image", BoundingBox(0, 0, 10, 10)))
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
     monkeypatch.setattr(
         provider,
         "_read_image",
-        lambda *args: (_ for _ in ()).throw(
+        lambda *args, **kwargs: (_ for _ in ()).throw(
             LlmOcrResponseError("bad response", fallbackable=True)
         ),
     )
@@ -244,11 +256,11 @@ def test_rapidocr_fallback_failure_becomes_non_retryable_error(
     expected: str,
 ) -> None:
     provider = LlmOcrProvider(LlmOcrConfig())
-    monkeypatch.setattr(provider, "_render_page_image", lambda *args: ("image", BoundingBox(0, 0, 10, 10)))
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
     monkeypatch.setattr(
         provider,
         "_read_image",
-        lambda *args: (_ for _ in ()).throw(
+        lambda *args, **kwargs: (_ for _ in ()).throw(
             LlmOcrResponseError("bad response", fallbackable=True)
         ),
     )

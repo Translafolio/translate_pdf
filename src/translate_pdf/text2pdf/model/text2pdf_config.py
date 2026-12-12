@@ -26,6 +26,9 @@ class Text2PdfConfig:
         layout: Optional model settings for page layout analysis.
         preserve_style: Whether to match the original lettering style.
         llm: Optional model settings for visual lettering decisions.
+        translate_artwork_lettering: Whether to replace lettering drawn as part
+            of the artwork: sound effects and stylized title logos. Watermarks
+            always keep their source lettering.
     """
 
     background_color: str = "#000000"
@@ -41,6 +44,7 @@ class Text2PdfConfig:
     layout: LlmConfig | None = None
     preserve_style: bool = True
     llm: LlmConfig | None = None
+    translate_artwork_lettering: bool = False
 
     def __post_init__(self) -> None:
         """Validate model settings, colors, font sizes, and layout values."""
@@ -48,6 +52,8 @@ class Text2PdfConfig:
         _validate_llm_config("layout", self.layout)
         if not isinstance(self.preserve_style, bool):
             raise TypeError("preserve_style must be a boolean")
+        if not isinstance(self.translate_artwork_lettering, bool):
+            raise TypeError("translate_artwork_lettering must be a boolean")
         _validate_llm_config("font_selection", self.font_selection)
         for setting_name, color in (
             ("background_color", self.background_color),

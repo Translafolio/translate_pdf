@@ -9,7 +9,12 @@ from typing import Protocol
 
 import pymupdf
 
-from ...ocr2pdf.model.constant import LLM_OCR_SYSTEM_PROMPT, LLM_OCR_USER_PROMPT
+from ...ocr2pdf.model.constant import (
+    LLM_OCR_BAND_SETTINGS,
+    LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_SYSTEM_PROMPT,
+    LLM_OCR_USER_PROMPT,
+)
 from ...ocr2pdf.model.ocr_config import OCRConfig
 from ...ocr2pdf.model.ocr_provider_type import OcrProviderType
 from ...shared.database.utils.document_repository import sha256_file
@@ -102,11 +107,13 @@ def build_final_pdf_cache_settings(
             TRANSLATION_PROMPT_VERSION,
             LLM_OCR_SYSTEM_PROMPT,
             LLM_OCR_USER_PROMPT,
+            LLM_OCR_BAND_USER_PROMPT,
             FONT_SELECTION_PROMPT,
             LAYOUT_PROMPT,
         ],
     }
     settings["image_processing"] = dict(LLM_IMAGE_SETTINGS)
+    settings["ocr_page_bands"] = dict(LLM_OCR_BAND_SETTINGS)
     return settings
 
 

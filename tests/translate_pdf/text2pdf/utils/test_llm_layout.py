@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6,6 +7,7 @@ import pytest
 from PIL import ImageFont
 
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox, PageMetadata, TextMetadata
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
 from translate_pdf.text2pdf.model.constant import LAYOUT_COORDINATE_SCALE
@@ -347,6 +349,15 @@ def test_layout_helpers_skip_empty_spans_and_reject_filtered_responses(
     items, expected = llm_layout._collect_layout_items(ocr, translated)
     assert items == []
     assert expected == set()
+
+    ocr, translated = _pages("ドン", "BOOM")
+    sound = PageMetadata(2, [replace(ocr.text[0], kind=TextRegionKind.SOUND_EFFECT)])
+    assert llm_layout._collect_layout_items(sound, translated) == ([], set())
+    items, expected = llm_layout._collect_layout_items(
+        sound, translated, translate_artwork_lettering=True
+    )
+    assert items[0]["kind"] == "sound_effect"
+    assert expected == {0}
 
     import pymupdf
 

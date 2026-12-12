@@ -5,9 +5,13 @@ from pathlib import Path
 import pymupdf
 from litellm import ModelResponse
 
-from ....shared.image.utils.llm_image import render_llm_page_image
+from ....shared.image.utils.llm_image import (
+    llm_image_part,
+    render_llm_page_image,
+)
 from ....shared.litellm.utils.completion import complete
 from ...model.constant import (
+    LLM_OCR_BAND_USER_PROMPT,
     LLM_OCR_MAX_RESPONSE_ATTEMPTS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
@@ -21,6 +25,7 @@ from ...utils.llm_ocr_response import (
     build_llm_ocr_response_format,
     parse_llm_ocr_response,
 )
+from ...utils.page_bands import merge_band_spans, page_bands
 from ...utils.pdf_runtime import pdf_runtime
 from ..ocr_provider import OcrProvider
 from ..rapidocr.rapidocr_provider import RapidOCRProvider
@@ -86,16 +91,26 @@ class LlmOcrProvider(OcrProvider):
         page_number: int,
         ocr_config: OCRConfig,
     ) -> OcrResult:
-        image_url, bounding_box = self._render_page_image(
-            page, ocr_config, self._config.model
+        with pdf_runtime():
+            rect = page.rect
+        page_bounds = BoundingBox(
+            x=float(rect.x0),
+            y=float(rect.y0),
+            width=float(rect.width),
+            height=float(rect.height),
         )
+        bands = page_bands(page_bounds)
         try:
-            metadata = self._read_image(
-                image_url,
-                ocr_config.ocr_language.ocr_code,
-                bounding_box,
-                page_number,
-            )
+            band_spans = [
+                self._read_image(
+                    self._render_page_image(page, ocr_config, band, self._config.model),
+                    ocr_config.ocr_language.ocr_code,
+                    band,
+                    page_number,
+                    band_position=(index, len(bands)),
+                )
+                for index, band in enumerate(bands, start=1)
+            ]
         except LlmOcrResponseError as error:
             if not error.fallbackable:
                 raise
@@ -141,6 +156,7 @@ class LlmOcrProvider(OcrProvider):
                 ocr_attempted=fallback.ocr_attempted,
                 native_fallback=fallback.native_fallback,
             )
+        metadata = merge_band_spans(page_bounds, bands, band_spans)
         return OcrResult(
             page_number=page_number,
             text=_build_page_text(metadata),
@@ -152,22 +168,17 @@ class LlmOcrProvider(OcrProvider):
     def _render_page_image(
         page: pymupdf.Page,
         ocr_config: OCRConfig,
+        area: BoundingBox,
         model: str | None = None,
-    ) -> tuple[str, BoundingBox]:
+    ) -> str:
+        clip = pymupdf.Rect(area.x, area.y, area.x + area.width, area.y + area.height)
         with pdf_runtime():
-            image_url = render_llm_page_image(
-                page, ocr_config.ocr_dpi.value, model=model
+            return render_llm_page_image(
+                page,
+                ocr_config.ocr_dpi.value,
+                model=model,
+                clip=None if clip == page.rect else clip,
             )
-            rect = page.rect
-        return (
-            image_url,
-            BoundingBox(
-                x=float(rect.x0),
-                y=float(rect.y0),
-                width=float(rect.width),
-                height=float(rect.height),
-            ),
-        )
 
     def _read_image(
         self,
@@ -175,10 +186,14 @@ class LlmOcrProvider(OcrProvider):
         language: str,
         page_bounds: BoundingBox,
         page_number: int,
+        *,
+        band_position: tuple[int, int] = (1, 1),
     ) -> list[TextMetadata]:
         correction = ""
         for attempt in range(1, LLM_OCR_MAX_RESPONSE_ATTEMPTS + 1):
-            response = self._request_image(image_url, language, page_bounds, correction)
+            response = self._request_image(
+                image_url, language, page_bounds, correction, band_position
+            )
             try:
                 return _parse_image_response(response, page_bounds)
             except LlmOcrResponseError as error:
@@ -208,12 +223,17 @@ class LlmOcrProvider(OcrProvider):
         language: str,
         page_bounds: BoundingBox,
         correction: str,
+        band_position: tuple[int, int] = (1, 1),
     ) -> ModelResponse:
         # Construct every request from this page only, including retries.
         # Keep previous page images and responses out of the model's messages.
         response_format = build_llm_ocr_response_format()
-        request_prompt = LLM_OCR_USER_PROMPT.format(
+        band, band_count = band_position
+        prompt = LLM_OCR_USER_PROMPT if band_count == 1 else LLM_OCR_BAND_USER_PROMPT
+        request_prompt = prompt.format(
             language=language,
+            band=band,
+            band_count=band_count,
             page_width=page_bounds.width,
             page_height=page_bounds.height,
         )
@@ -228,10 +248,7 @@ class LlmOcrProvider(OcrProvider):
                             "type": "text",
                             "text": request_prompt + correction,
                         },
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": image_url},
-                        },
+                        llm_image_part(image_url, self._config.model),
                     ],
                 },
             ],

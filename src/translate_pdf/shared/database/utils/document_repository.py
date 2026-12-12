@@ -9,11 +9,20 @@ from typing import cast
 
 import pymupdf
 
-from ....ocr2pdf.model.constant import LLM_OCR_SYSTEM_PROMPT, LLM_OCR_USER_PROMPT
+from ....ocr2pdf.model.constant import (
+    LLM_OCR_BAND_SETTINGS,
+    LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_SYSTEM_PROMPT,
+    LLM_OCR_USER_PROMPT,
+)
 from ....ocr2pdf.model.metadata import BoundingBox, PageMetadata, TextMetadata
 from ....ocr2pdf.model.ocr_config import OCRConfig
 from ....ocr2pdf.model.ocr_provider_type import OcrProviderType
 from ....ocr2pdf.utils.llm_ocr_response import build_llm_ocr_response_format
+from ....ocr2pdf.utils.text_region_kind import (
+    parse_text_region_kind,
+    serialize_text_region_kind,
+)
 from ...config.database import open_connection
 from ...image.model.constant import LLM_IMAGE_SETTINGS
 from ...model.document import Document
@@ -55,7 +64,12 @@ def hash_ocr_configuration(provider_name: str, ocr_config: OCRConfig) -> bytes:
         config_payload["llm_ocr"] = ocr_config.llm_ocr.public_settings
     if provider_name == OcrProviderType.LLM_OCR:
         config_payload["image_processing"] = LLM_IMAGE_SETTINGS
-        config_payload["prompts"] = [LLM_OCR_SYSTEM_PROMPT, LLM_OCR_USER_PROMPT]
+        config_payload["prompts"] = [
+            LLM_OCR_SYSTEM_PROMPT,
+            LLM_OCR_USER_PROMPT,
+            LLM_OCR_BAND_USER_PROMPT,
+        ]
+        config_payload["page_bands"] = LLM_OCR_BAND_SETTINGS
         config_payload["response_format"] = build_llm_ocr_response_format()
     payload = json.dumps(
         {
@@ -275,6 +289,7 @@ def _page_metadata_to_dict(page: PageMetadata) -> dict[str, object]:
                     "width": span.bounding_box.width,
                     "height": span.bounding_box.height,
                 },
+                **serialize_text_region_kind(span.kind),
             }
             for span in page.text
         ],
@@ -309,6 +324,7 @@ def _page_metadata_from_json(value: object) -> PageMetadata:
                     width=_as_float(bounding_box["width"]),
                     height=_as_float(bounding_box["height"]),
                 ),
+                kind=parse_text_region_kind(span.get("kind")),
             )
         )
     return PageMetadata(page=page_number, text=spans)

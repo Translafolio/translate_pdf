@@ -13,6 +13,7 @@ from ..model.metadata import (
     TextMetadata,
     TextSpan,
 )
+from .text_region_kind import parse_text_region_kind, serialize_text_region_kind
 
 
 def extract_text_metadata(
@@ -98,6 +99,7 @@ def serialize_text_metadata(text: TextMetadata) -> dict[str, object]:
             "width": text.bounding_box.width,
             "height": text.bounding_box.height,
         },
+        **serialize_text_region_kind(text.kind),
     }
 
 
@@ -184,6 +186,7 @@ def _deserialize_text(value: object) -> TextMetadata:
             width=_as_float(bounding_box.get("width")),
             height=_as_float(bounding_box.get("height")),
         ),
+        kind=parse_text_region_kind(text.get("kind")),
     )
 
 
