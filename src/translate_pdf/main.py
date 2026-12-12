@@ -56,7 +56,7 @@ from translate_pdf.text2pdf.utils.final_pdf_cache import (
 logger = logging.getLogger("translate_pdf.main")
 
 # Input document: INPUT_DIRECTORY / "<DOCUMENT_NAME>.pdf".
-DOCUMENT_NAME = "ONE_PIECE_1200"
+DOCUMENT_NAME = "DOCUMENT_NAME"
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 
@@ -71,16 +71,16 @@ WRITE_ARTIFACTS = True
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+OCR_MODEL = LlmModel.DEEPSEEK_FLASH
 OCR_DPI = OCRDpi.MEDIUM
-OCR_MAX_WORKERS = 2
+OCR_MAX_WORKERS = 8
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 
