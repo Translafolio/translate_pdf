@@ -6,10 +6,12 @@ import pytest
 from PIL import Image
 
 from translate_pdf.end2end.model.benchmark_case import SampleStyle
+from translate_pdf.end2end.model.reference_page import ReferencePage
 from translate_pdf.end2end.utils import sample_artwork, samples
 from translate_pdf.end2end.utils.samples import (
     _comic,
     _illustrated_comic,
+    _ruby_spans,
     _textbox,
     _vertical,
     build_sample_pdf,
@@ -19,6 +21,7 @@ from translate_pdf.end2end.utils.scientific_papers import (
     _flow,
     render_scientific_paper,
 )
+from translate_pdf.shared.language.model.language import Language
 
 from .helpers import make_case
 
@@ -121,6 +124,8 @@ def test_sample_builder_covers_styles_and_persists_before_return(tmp_path) -> No
         "scientific-line",
         "scientific-bar",
         "vertical",
+        "furigana",
+        "scanned-vertical",
     )
     for style in styles:
         source = (
@@ -136,7 +141,7 @@ def test_sample_builder_covers_styles_and_persists_before_return(tmp_path) -> No
         assert saved == [result]
         with pymupdf.open(stream=result, filetype="pdf") as document:
             assert document.page_count == 1
-            if style == "scanned":
+            if style in {"scanned", "scanned-vertical"}:
                 assert document[0].get_text() == ""
 
 
@@ -192,3 +197,61 @@ def test_artwork_size_and_vertical_punctuation_branches() -> None:
         page = document.new_page()
         _vertical(page, "漢字、。", 200, 90, 20, 22, max_rows=1)
         assert page.get_text()
+
+
+def test_cjk_samples_draw_furigana_and_keep_digits_narrow(tmp_path) -> None:
+    source = "図書館の本\n日曜日の日"
+    ruby = (("図書館", "としょかん"), ("日", "ひ"), ("日曜日", "にちようび"))
+    furigana = make_case(
+        tmp_path / "furigana",
+        style="furigana",
+        source_language=Language.JAPANESE,
+        pages=(ReferencePage(source, ("x",), (), ruby),),
+    )
+    with pymupdf.open(stream=build_sample_pdf(furigana, lambda content: None)) as document:
+        text = document[0].get_text()
+    assert "と" in text and "に" in text
+    assert _ruby_spans("日曜日の日", ruby) == {0: (3, "にちようび"), 4: (1, "ひ")}
+
+    korean = make_case(
+        tmp_path / "korean", source="2026년 3월 15일", source_language=Language.KOREAN
+    )
+    with pymupdf.open(stream=build_sample_pdf(korean, lambda content: None)) as document:
+        assert "2026" in document[0].get_text()
+
+    manhwa = make_case(
+        tmp_path / "korean-manhwa",
+        style="manhwa",
+        source="미나야!\n잠깐!\n찾았어.\n만지지 마.",
+        source_language=Language.KOREAN,
+    )
+    with pymupdf.open(stream=build_sample_pdf(manhwa, lambda content: None)) as document:
+        assert "미나야" in document[0].get_text()
+
+
+def test_cjk_bubbles_use_fallback_layout_and_report_overflow(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    buffer = BytesIO()
+    Image.new("RGB", (400, 1600), (220, 220, 220)).save(buffer, format="PNG")
+    artwork = buffer.getvalue()
+    monkeypatch.setattr(samples, "load_sample_artwork", lambda digest: artwork)
+    case = make_case(
+        tmp_path / "illustrated-korean",
+        style="manhwa",
+        source="미나야!\n잠깐!\n찾았어.\n만지지 마.",
+        source_language=Language.KOREAN,
+        artwork_sha256="c" * 64,
+    )
+    with pymupdf.open(stream=build_sample_pdf(case, lambda content: None)) as document:
+        assert "잠깐" in document[0].get_text()
+
+    with pymupdf.open() as document:
+        page = document.new_page()
+        with pytest.raises(ValueError, match="does not fit"):
+            _textbox(page, pymupdf.Rect(0, 0, 1, 1), "長い文章です", "japan", 30)
+    monkeypatch.setattr(samples, "_html_textbox", lambda *args, **kwargs: False)
+    with pymupdf.open() as document:
+        page = document.new_page()
+        with pytest.raises(ValueError, match="speech bubble"):
+            _illustrated_comic(page, ["가", "나", "다", "라"], False, artwork, font="korea")

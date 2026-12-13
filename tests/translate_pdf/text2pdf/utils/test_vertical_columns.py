@@ -16,7 +16,7 @@ from translate_pdf.translate.model.metadata import (
 
 
 def _font(family: str = "Noto Sans") -> FontAsset:
-    path = Path(__file__).resolve().parents[4] / "fonts" / family / f"{family.replace(' ', '')}-Variable.ttf"
+    path = Path(__file__).resolve().parents[4] / "src" / "translate_pdf" / "fonts" / family / f"{family.replace(' ', '')}-Variable.ttf"
     return FontAsset(family, "Regular", path, ImageFont.truetype(path, 20))
 
 

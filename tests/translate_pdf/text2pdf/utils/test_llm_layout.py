@@ -25,7 +25,7 @@ from translate_pdf.translate.model.metadata import (
 
 
 def _font() -> FontAsset:
-    path = Path(__file__).resolve().parents[4] / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
+    path = Path(__file__).resolve().parents[4] / "src" / "translate_pdf" / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
     return FontAsset("Noto Sans", "Regular", path, ImageFont.truetype(path, size=20))
 
 
@@ -82,7 +82,7 @@ def test_layout_request_payload_schema_and_success(
     font = _font()
     japanese_path = (
         Path(__file__).resolve().parents[4]
-        / "fonts"
+        / "src" / "translate_pdf" / "fonts"
         / "Noto Sans JP"
         / "NotoSansJP-Variable.ttf"
     )

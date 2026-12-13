@@ -61,6 +61,16 @@ def test_complete_configures_provider_options_and_records_response(
     normal = LlmConfig("openai/model")
     completion.complete(normal, [], {"type": "json_object"})
     assert "thinking" not in calls[-1]
+    assert calls[-1]["temperature"] == 0
+    haiku = LlmConfig("anthropic/claude-haiku-5-5")
+    completion.complete(haiku, [], {"type": "json_object"}, disable_thinking=True)
+    assert calls[-1]["thinking"] == {"type": "disabled"}
+    assert "temperature" not in calls[-1]
+    sonnet = LlmConfig("anthropic/claude-sonnet-5-5")
+    completion.complete(sonnet, [], {"type": "json_object"}, disable_thinking=True)
+    assert calls[-1]["thinking"] == {"type": "between_tools"}
+    completion.complete(sonnet, [], {"type": "json_object"})
+    assert "thinking" not in calls[-1]
     monkeypatch.setattr(completion.litellm, "completion", lambda **kwargs: {})
     with pytest.raises(TypeError, match="unexpected response type"):
         completion.complete(normal, [], {"type": "json_object"})

@@ -333,7 +333,7 @@ def test_font_name_resolution_and_measurement(tmp_path: Path, monkeypatch: pytes
     assert render_pdf._rgb("#804020") == (128 / 255, 64 / 255, 32 / 255)
 
     assert render_pdf._resolve_font(document, page, "helv", 1, {}).resource_name == "helv"
-    font_path = Path("fonts/Roboto/Roboto-Variable.ttf").resolve()
+    font_path = Path("src/translate_pdf/fonts/Roboto/Roboto-Variable.ttf").resolve()
     configured = render_pdf._resolve_font(document, page, str(font_path), 4, {})
     assert configured.resource_name.startswith("TPDF4")
     pillow_metrics = render_pdf.ImageFont.truetype(font_path.as_posix(), size=1000)
@@ -416,7 +416,7 @@ def test_embedded_font_lookup_and_resolver_fallbacks(
         ) is None
 
     document, page = _document_page()
-    font_path = Path("fonts/Roboto/Roboto-Variable.ttf").resolve()
+    font_path = Path("src/translate_pdf/fonts/Roboto/Roboto-Variable.ttf").resolve()
     font_bytes = font_path.read_bytes()
     monkeypatch.setattr(render_pdf, "_find_embedded_font", lambda doc, current_page, family: font_bytes)
     monkeypatch.setattr(render_pdf.ImageFont, "truetype", lambda source, size: (_ for _ in ()).throw(OSError("metrics unavailable")))
@@ -490,7 +490,7 @@ def test_render_page_renders_lines_and_noop_for_blank_page(
     )
     assert len(plan["lines"]) == 1
 
-    asset = FontAsset("Serif", "Regular", Path("fonts/Roboto/Roboto-Variable.ttf"), metrics=object())
+    asset = FontAsset("Serif", "Regular", Path("src/translate_pdf/fonts/Roboto/Roboto-Variable.ttf"), metrics=object())
     monkeypatch.setattr(
         render_pdf,
         "evaluate_page_fonts",

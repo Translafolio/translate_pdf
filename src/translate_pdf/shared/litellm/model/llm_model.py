@@ -14,6 +14,8 @@ class LlmModel(StrEnum):
     OPENAI_GPT_6_LUNA = "openai/gpt-6-luna"
     OPENAI_GPT_4O_MINI = "openai/gpt-4o-mini"
     ANTHROPIC_CLAUDE_SONNET_4_5 = "anthropic/claude-sonnet-4-5"
+    ANTHROPIC_CLAUDE_HAIKU_5_5 = "anthropic/claude-haiku-5-5"
+    ANTHROPIC_CLAUDE_SONNET_5_5 = "anthropic/claude-sonnet-5-5"
     OLLAMA_GEMMA3_4B = "ollama_chat/gemma3:4b"
     OLLAMA_GEMMA3_12B = "ollama_chat/gemma3:12b"
     OLLAMA_GEMMA4_12B = "ollama_chat/gemma4:12b"

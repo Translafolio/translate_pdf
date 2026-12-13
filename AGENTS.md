@@ -65,7 +65,7 @@
 - Tests should only be created when asked, never write a test for a new file or existing file unless we specified that
   we wanted to create a test
 - Tests should mimic the original code scaffolding
-- To verify test coverage use `uv run test-cov`
+- To verify test coverage use `uv run pytest --cov=translate_pdf --cov-branch --cov-fail-under=100`
 - Test should reach 100% coverage
 
 ## Required Checks

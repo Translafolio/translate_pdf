@@ -1,5 +1,4 @@
 import logging
-import sysconfig
 from pathlib import Path
 
 from PIL import ImageFont
@@ -14,8 +13,7 @@ def load_font_assets(fonts_directory: Path) -> tuple[FontAsset, ...]:
     seen_paths: set[Path] = set()
     font_directories = (
         fonts_directory,
-        Path(__file__).resolve().parents[4] / "fonts",
-        Path(sysconfig.get_path("purelib")) / "fonts",
+        Path(__file__).resolve().parents[2] / "fonts",
     )
     for font_directory in font_directories:
         if not font_directory.is_dir():
