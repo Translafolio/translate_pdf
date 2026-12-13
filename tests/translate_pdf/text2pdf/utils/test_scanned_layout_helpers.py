@@ -64,7 +64,7 @@ def _translated(texts: tuple[str, ...], boxes: tuple[BoundingBox, ...]) -> Trans
 
 
 def _font() -> FontAsset:
-    path = Path(__file__).resolve().parents[4] / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
+    path = Path(__file__).resolve().parents[4] / "src" / "translate_pdf" / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
     return FontAsset("Noto Sans", "Regular", path, ImageFont.truetype(path, 20))
 
 

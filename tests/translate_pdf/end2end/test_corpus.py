@@ -78,6 +78,8 @@ def test_artwork_case_definition_includes_digest(tmp_path) -> None:
         (manifest_case(source_language="unknown"), "'unknown' is not a valid Language"),
         (manifest_case(pages=[]), "at least one reference page"),
         (manifest_case(pages=[{"source": "x", "translations": ["y"], "required_terms": ["!"]}]), "Required terms"),
+        (manifest_case(pages=[{"source": "日本", "translations": ["Japón"], "ruby": [["日"]]}]), "word and its reading"),
+        (manifest_case(pages=[{"source": "日本", "translations": ["Japón"], "ruby": [["月", "つき"]]}]), "must occur"),
     ],
 )
 def test_load_cases_rejects_invalid_case_records(tmp_path, record, message) -> None:
@@ -101,3 +103,20 @@ def test_load_cases_rejects_invalid_json_shapes_and_duplicates(tmp_path) -> None
     path = write_manifest(tmp_path, [])
     with pytest.raises(ValueError, match="unique"):
         load_cases(path)
+
+
+def test_furigana_readings_load_into_the_case_definition(tmp_path) -> None:
+    manifest = write_manifest(
+        tmp_path,
+        [
+            manifest_case(
+                source_language="jpn",
+                style="furigana",
+                pages=[{"source": "日本", "translations": ["Japón"], "ruby": [["日本", "にほん"]]}],
+            )
+        ],
+    )
+    (tmp_path / "sample.pdf").write_bytes(b"fixture")
+    case = load_cases(manifest)[0]
+    assert case.pages[0].ruby == (("日本", "にほん"),)
+    assert case_definition(case)["pages"][0]["ruby"] == (("日本", "にほん"),)

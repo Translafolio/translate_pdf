@@ -71,16 +71,16 @@ WRITE_ARTIFACTS = True
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.DEEPSEEK_FLASH
+OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 OCR_DPI = OCRDpi.MEDIUM
 OCR_MAX_WORKERS = 8
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
+TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
+LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 

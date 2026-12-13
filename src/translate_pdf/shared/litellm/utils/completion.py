@@ -4,6 +4,7 @@ import litellm
 from litellm.types.llms.openai import AllMessageValues
 
 from ..model.completion_options import CompletionOptions
+from ..model.constant import ANTHROPIC_DEFAULT_SAMPLING_MODELS, ANTHROPIC_THINKING_OFF
 from ..model.llm_config import LlmConfig
 from .payload import compact_json
 from .token_usage import CompletionResponse, record_completion_usage
@@ -36,6 +37,8 @@ def complete(
     options: CompletionOptions = {}
     if config.max_output_tokens is not None:
         options["max_tokens"] = config.max_output_tokens
+    if config.model not in ANTHROPIC_DEFAULT_SAMPLING_MODELS:
+        options["temperature"] = 0
     if config.model.startswith(("ollama/", "ollama_chat/")):
         if config.context_window_tokens is not None:
             options["num_ctx"] = config.context_window_tokens
@@ -48,6 +51,8 @@ def complete(
             # DeepSeek Chat Completions supports JSON mode, not JSON Schema.
             # Include the schema as instructions and retain step-level validation.
             response_format = {"type": "json_object"}
+    elif disable_thinking and config.model in ANTHROPIC_THINKING_OFF:
+        options["thinking"] = ANTHROPIC_THINKING_OFF[config.model]
 
     response = litellm.completion(
         model=config.model,
@@ -55,7 +60,6 @@ def complete(
         api_key=config.api_key,
         messages=messages,
         response_format=response_format,
-        temperature=0,
         stream=False,
         num_retries=0,
         drop_params=True,

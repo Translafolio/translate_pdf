@@ -149,9 +149,8 @@ def test_font_asset_loading_handles_duplicates_failures_and_names(
     monkeypatch.setattr(
         font_assets,
         "__file__",
-        str(tmp_path / "pkg" / "a" / "b" / "c" / "d" / "font_assets.py"),
+        str(tmp_path / "pkg" / "a" / "b" / "font_assets.py"),
     )
-    monkeypatch.setattr(font_assets.sysconfig, "get_path", lambda key: str(directory.parent))
     assets = font_assets.load_font_assets(directory)
     assert len(assets) == 2
     assert assets[0].family == "Family"
@@ -161,7 +160,6 @@ def test_font_asset_loading_handles_duplicates_failures_and_names(
     monkeypatch.setattr(
         font_assets,
         "__file__",
-        str(tmp_path / "isolated" / "a" / "b" / "c" / "d" / "font_assets.py"),
+        str(tmp_path / "isolated" / "a" / "b" / "font_assets.py"),
     )
-    monkeypatch.setattr(font_assets.sysconfig, "get_path", lambda key: str(tmp_path / "site"))
     assert font_assets.load_font_assets(tmp_path / "missing") == ()

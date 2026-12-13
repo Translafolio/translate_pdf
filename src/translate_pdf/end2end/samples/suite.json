@@ -55,133 +55,35 @@
       "synonyms": []
     },
     {
-      "name": "dialogue-synonyms",
-      "pdf": "dialogue-synonyms.pdf",
+      "name": "scientific-cohort-study",
+      "pdf": "scientific-cohort-study.pdf",
+      "style": "scientific-bar",
       "source_language": "eng",
       "pages": [
         {
-          "source": "Are you ready, Leo?\nYes! The train is very fast.\nWe must arrive before sunset.\nDo not forget the small red bag.",
+          "source": "JOURNAL OF SYNTHETIC METHODS | TRANSLATION BENCHMARK\n\nComparative analysis of simulated cohorts\n\nMira Vale and Noah Chen\n\nExample Research Laboratory | Fictional author affiliations\n\nFICTIONAL STUDY: invented text and data for translation testing.\n\nABSTRACT\nThis fictional comparison summarizes the output of four simulated cohorts under two processing conditions. Each cohort is represented by one control value and one treatment value. The treatment condition produces a larger response in every cohort, while both conditions increase from cohort A to cohort D. The chart and all numerical values are invented for document translation testing. No people, animals, or laboratory specimens were involved.\n\n1 INTRODUCTION\nGrouped bar charts allow related values to be compared without implying that the groups form a time series. Here, A, B, C, and D identify four independent synthetic cohorts. The vertical axis uses arbitrary response units. Cohort labels are identifiers, not rankings. This page tests whether translation preserves the pairing of values, the legend, and the distinction between observation and interpretation.\n\n2 METHODS\nWe assigned the control values 22, 36, 51, and 64 units to cohorts A, B, C, and D. The matching treatment values were 35, 54, 76, and 91 units. Values were fixed by design rather than sampled from a probability distribution. Each pair was drawn at the same horizontal position. We did not calculate a mean, standard deviation, or confidence interval.\n\nINPUT\nSIMULATE\nANALYZE\n\n3 RESULTS\nThe treatment value exceeded the control value by 13 units in cohort A, 18 units in cohort B, 25 units in cohort C, and 27 units in cohort D. Cohort D had the largest response under both conditions. The smallest absolute difference appeared in cohort A. These statements summarize the invented values only; they are not evidence of an effect in a population.\n\nFigure 1. Paired synthetic responses in cohorts A to D.\nBlue: control. Orange: treatment. No uncertainty estimates.\n\nResponse (a.u.)\n0\n25\n50\n75\n100\nA\nB\nC\nD\nSynthetic cohort\nControl\nTreatment\n\n4 DISCUSSION\nA taller bar is easier to notice, but its height alone does not establish reliability. This example includes no replicates, uncertainty bars, or significance tests. The differences cannot be generalized to an external population. A real investigation would need independent measurements and a justified analysis plan. Correct translation must retain the cohort identifiers, numerical values, units, and limitations.\n\nREFERENCES - FICTIONAL ENTRIES\n[1] Vale M. Simulated research methods. Invented reference, 2026.\n[2] Chen N. Reporting constructed data. Invented reference, 2026.\n\nSYNTHETIC TRANSLATION FIXTURE | Page 1 of 1 | Not a real publication",
           "translations": [
-            "¿Estás listo, Leo?\n¡Sí! El tren es muy rápido.\nDebemos llegar antes del atardecer.\nNo olvides la pequeña bolsa roja.",
-            "¿Estás preparado, Leo?\n¡Sí! El tren es muy veloz.\nTenemos que llegar antes de la puesta de sol.\nNo te olvides de la bolsa roja pequeña."
+            "REVISTA DE MÉTODOS SINTÉTICOS | PRUEBA DE TRADUCCIÓN\n\nAnálisis comparativo de cohortes simuladas\n\nMira Vale y Noah Chen\n\nLaboratorio de Investigación de Ejemplo | Afiliaciones ficticias de los autores\n\nESTUDIO FICTICIO: texto y datos inventados para probar la traducción.\n\nRESUMEN\nEsta comparación ficticia resume la salida de cuatro cohortes simuladas bajo dos condiciones de procesamiento. Cada cohorte está representada por un valor de control y un valor de tratamiento. La condición de tratamiento produce una respuesta mayor en todas las cohortes, mientras que ambas condiciones aumentan desde la cohorte A hasta la cohorte D. El gráfico y todos los valores numéricos se inventaron para probar la traducción de documentos. No participaron personas, animales ni muestras de laboratorio.\n\n1 INTRODUCCIÓN\nLos gráficos de barras agrupadas permiten comparar valores relacionados sin implicar que los grupos formen una serie temporal. Aquí, A, B, C y D identifican cuatro cohortes sintéticas independientes. El eje vertical utiliza unidades de respuesta arbitrarias. Las etiquetas de las cohortes son identificadores, no clasificaciones. Esta página comprueba si la traducción conserva el emparejamiento de los valores, la leyenda y la distinción entre observación e interpretación.\n\n2 MÉTODOS\nAsignamos los valores de control de 22, 36, 51 y 64 unidades a las cohortes A, B, C y D. Los valores de tratamiento correspondientes fueron 35, 54, 76 y 91 unidades. Los valores se fijaron por diseño en lugar de obtenerse de una distribución de probabilidad. Cada par se dibujó en la misma posición horizontal. No calculamos una media, una desviación estándar ni un intervalo de confianza.\n\nENTRADA\nSIMULAR\nANALIZAR\n\n3 RESULTADOS\nEl valor de tratamiento superó al valor de control en 13 unidades en la cohorte A, 18 unidades en la cohorte B, 25 unidades en la cohorte C y 27 unidades en la cohorte D. La cohorte D presentó la respuesta más alta en ambas condiciones. La menor diferencia absoluta apareció en la cohorte A. Estas afirmaciones solo resumen los valores inventados; no constituyen pruebas de un efecto en una población.\n\nFigura 1. Respuestas sintéticas emparejadas en las cohortes A a D.\nAzul: control. Naranja: tratamiento. Sin estimaciones de incertidumbre.\n\nRespuesta (u.a.)\n0\n25\n50\n75\n100\nA\nB\nC\nD\nCohorte sintética\nControl\nTratamiento\n\n4 DISCUSIÓN\nUna barra más alta es más fácil de percibir, pero su altura por sí sola no demuestra fiabilidad. Este ejemplo no incluye réplicas, barras de incertidumbre ni pruebas de significación. Las diferencias no pueden generalizarse a una población externa. Una investigación real necesitaría mediciones independientes y un plan de análisis justificado. Una traducción correcta debe conservar los identificadores de las cohortes, los valores numéricos, las unidades y las limitaciones.\n\nREFERENCIAS - ENTRADAS FICTICIAS\n[1] Vale M. Métodos de investigación simulada. Referencia inventada, 2026.\n[2] Chen N. Presentación de datos construidos. Referencia inventada, 2026.\n\nEJEMPLO SINTÉTICO DE TRADUCCIÓN | Página 1 de 1 | No es una publicación real"
           ],
           "required_terms": [
-            "Leo",
-            "no",
-            "roja"
+            "Mira Vale",
+            "Noah Chen",
+            "22",
+            "36",
+            "51",
+            "64",
+            "35",
+            "54",
+            "76",
+            "91",
+            "13",
+            "18",
+            "25",
+            "27"
           ]
         }
       ],
-      "synonyms": [
-        [
-          "listo",
-          "preparado"
-        ],
-        [
-          "rápido",
-          "veloz"
-        ],
-        [
-          "bolsa",
-          "bolsita"
-        ]
-      ]
-    },
-    {
-      "name": "multipage-report",
-      "pdf": "multipage-report.pdf",
-      "source_language": "eng",
-      "pages": [
-        {
-          "source": "Garden report\nOn Monday, Marta planted 8 trees.\nOn Tuesday, she planted 5 more trees.\nThere are now 13 new trees in the garden.",
-          "translations": [
-            "Informe del jardín\nEl lunes, Marta plantó 8 árboles.\nEl martes, plantó 5 árboles más.\nAhora hay 13 árboles nuevos en el jardín."
-          ],
-          "required_terms": [
-            "Marta",
-            "8",
-            "5",
-            "13"
-          ]
-        },
-        {
-          "source": "Watering instructions\nWater each tree every 2 days.\nUse 4 liters of water per tree.\nDo not water the trees at noon.",
-          "translations": [
-            "Instrucciones de riego\nRiega cada árbol cada 2 días.\nUsa 4 litros de agua por árbol.\nNo riegues los árboles al mediodía."
-          ],
-          "required_terms": [
-            "2",
-            "4",
-            "no"
-          ]
-        }
-      ],
-      "synonyms": [
-        [
-          "usa",
-          "utiliza"
-        ]
-      ]
-    },
-    {
-      "name": "japanese-dialogue",
-      "pdf": "japanese-dialogue.pdf",
-      "source_language": "jpn",
-      "pages": [
-        {
-          "source": "明日は雨です。\n電車は午前9時に出発します。\n赤い傘を忘れないでください。",
-          "translations": [
-            "Mañana lloverá.\nEl tren sale a las 9 de la mañana.\nNo olvides el paraguas rojo.",
-            "Mañana va a llover.\nEl tren partirá a las 9 de la mañana.\nNo olvide el paraguas rojo."
-          ],
-          "required_terms": [
-            "9",
-            "no",
-            "rojo"
-          ]
-        }
-      ],
-      "synonyms": [
-        [
-          "sale",
-          "parte"
-        ]
-      ]
-    },
-    {
-      "name": "scientific-essay",
-      "style": "scientific",
-      "pdf": "scientific-essay.pdf",
-      "source_language": "eng",
-      "pages": [
-        {
-          "source": "Light and seedling growth\nAbstract\nThis synthetic study compares the growth of bean seedlings under two light conditions. The experiment illustrates a controlled comparison; its numbers are fictional.\nMethods\nWe assigned 20 seedlings to group A and 20 to group B. Both groups received 50 milliliters of water daily for 14 days. Group A received 8 hours of light per day, while group B received 4 hours.\nResults\nThe mean height was 12 centimeters in group A and 9 centimeters in group B. The observed difference was 3 centimeters.\nConclusion\nLonger exposure was associated with greater mean height in this sample. This comparison does not establish that light alone caused the difference.",
-          "translations": [
-            "Luz y crecimiento de las plántulas\nResumen\nEste estudio sintético compara el crecimiento de plántulas de judía bajo dos condiciones de luz. El experimento ilustra una comparación controlada; sus cifras son ficticias.\nMétodos\nAsignamos 20 plántulas al grupo A y 20 al grupo B. Ambos grupos recibieron 50 mililitros de agua al día durante 14 días. El grupo A recibió 8 horas de luz al día, mientras que el grupo B recibió 4 horas.\nResultados\nLa altura media fue de 12 centímetros en el grupo A y de 9 centímetros en el grupo B. La diferencia observada fue de 3 centímetros.\nConclusión\nUna exposición más prolongada se asoció con una mayor altura media en esta muestra. Esta comparación no demuestra que la luz por sí sola causara la diferencia."
-          ],
-          "required_terms": [
-            "20",
-            "50",
-            "14",
-            "8",
-            "4",
-            "12",
-            "9",
-            "3",
-            "no"
-          ]
-        }
-      ],
-      "synonyms": [
-        [
-          "plántulas",
-          "plantones"
-        ],
-        [
-          "judía",
-          "frijol"
-        ]
-      ]
+      "synonyms": []
     },
     {
       "name": "manga-vertical",
@@ -215,20 +117,172 @@
       "artwork_sha256": "59b9585615de2eb4866242c07eca91c8d1b687ced25190df06496cc6d317890b"
     },
     {
-      "name": "manhwa-horizontal",
-      "style": "manhwa",
-      "pdf": "manhwa-horizontal.pdf",
-      "source_language": "eng",
+      "name": "japanese-mixed-scripts",
+      "pdf": "japanese-mixed-scripts.pdf",
+      "source_language": "jpn",
       "pages": [
         {
-          "source": "Mina, the gate is open!\nWait! We need 2 keys to enter.\nI found the blue key near the river.\nDo not touch the red door.",
+          "source": "カフェ・ミドリ　営業のお知らせ\n１２月２４日（木）は午後６時に閉店します。\nホットコーヒーは１杯４５０円です。\nスマートフォンで予約すると、１０％引きになります。\n三名様以上でご来店の場合は、前日までにご連絡ください。",
           "translations": [
-            "¡Mina, la puerta está abierta!\n¡Espera! Necesitamos 2 llaves para entrar.\nEncontré la llave azul cerca del río.\nNo toques la puerta roja."
+            "Café Midori: aviso de horario\nEl jueves 24 de diciembre cerramos a las 6 de la tarde.\nEl café caliente cuesta 450 yenes la taza.\nSi reservas con el smartphone, tienes un 10 % de descuento.\nSi venís tres personas o más, avisadnos como muy tarde el día anterior.",
+            "Café Midori: aviso sobre el horario\nEl jueves 24 de diciembre cerraremos a las 6 de la tarde.\nUna taza de café caliente cuesta 450 yenes.\nSi reserva desde el teléfono móvil, obtendrá un 10 % de descuento.\nSi vienen tres personas o más, avísenos a más tardar el día anterior."
+          ],
+          "required_terms": [
+            "Midori",
+            "24",
+            "diciembre",
+            "6",
+            "450",
+            "yenes",
+            "10"
+          ]
+        }
+      ],
+      "synonyms": [
+        [
+          "tres",
+          "3"
+        ],
+        [
+          "smartphone",
+          "móvil"
+        ],
+        [
+          "cerramos",
+          "cerraremos"
+        ]
+      ]
+    },
+    {
+      "name": "japanese-furigana",
+      "style": "furigana",
+      "pdf": "japanese-furigana.pdf",
+      "source_language": "jpn",
+      "pages": [
+        {
+          "source": "図書館は月曜日に休みます。\n本は二週間借りることができます。\n返す日を忘れないでください。\n図書館では静かに読みましょう。",
+          "translations": [
+            "La biblioteca cierra los lunes.\nPuedes tomar prestados los libros durante dos semanas.\nNo olvides el día de devolución.\nEn la biblioteca, leamos en silencio.",
+            "La biblioteca está cerrada los lunes.\nLos libros se pueden pedir prestados por dos semanas.\nNo olvide la fecha de devolución.\nEn la biblioteca, leamos en silencio."
+          ],
+          "required_terms": [
+            "lunes",
+            "no",
+            "silencio"
+          ],
+          "ruby": [
+            [
+              "図書館",
+              "としょかん"
+            ],
+            [
+              "月曜日",
+              "げつようび"
+            ],
+            [
+              "休",
+              "やす"
+            ],
+            [
+              "本",
+              "ほん"
+            ],
+            [
+              "二週間",
+              "にしゅうかん"
+            ],
+            [
+              "借",
+              "か"
+            ],
+            [
+              "返",
+              "かえ"
+            ],
+            [
+              "日",
+              "ひ"
+            ],
+            [
+              "忘",
+              "わす"
+            ],
+            [
+              "静",
+              "しず"
+            ],
+            [
+              "読",
+              "よ"
+            ]
+          ]
+        }
+      ],
+      "synonyms": [
+        [
+          "dos",
+          "2"
+        ],
+        [
+          "cierra",
+          "cerrada"
+        ],
+        [
+          "día",
+          "fecha"
+        ]
+      ]
+    },
+    {
+      "name": "japanese-scanned-vertical",
+      "style": "scanned-vertical",
+      "pdf": "japanese-scanned-vertical.pdf",
+      "source_language": "jpn",
+      "pages": [
+        {
+          "source": "町内会からのお知らせ\n三月八日の日曜日に公園を掃除します。\n集合は午前十時、場所は北口の門です。\n軍手とごみ袋は町内会が用意します。\n雨の場合は翌週に延期します。",
+          "translations": [
+            "Aviso de la asociación de vecinos\nEl domingo 8 de marzo limpiaremos el parque.\nNos reuniremos a las 10 de la mañana en la puerta norte.\nLa asociación de vecinos proporcionará guantes de trabajo y bolsas de basura.\nSi llueve, se aplazará a la semana siguiente.",
+            "Aviso de la asociación vecinal\nEl domingo 8 de marzo vamos a limpiar el parque.\nEl punto de encuentro es la puerta norte, a las 10 de la mañana.\nLa asociación vecinal pondrá los guantes de trabajo y las bolsas de basura.\nEn caso de lluvia, se pospondrá a la semana siguiente."
+          ],
+          "required_terms": [
+            "domingo",
+            "8",
+            "marzo",
+            "10",
+            "norte",
+            "semana"
+          ]
+        }
+      ],
+      "synonyms": [
+        [
+          "aplazará",
+          "pospondrá"
+        ],
+        [
+          "proporcionará",
+          "pondrá"
+        ]
+      ]
+    },
+    {
+      "name": "manhwa-korean",
+      "style": "manhwa",
+      "pdf": "manhwa-korean.pdf",
+      "source_language": "ko-KR",
+      "pages": [
+        {
+          "source": "미나야, 문이 열렸어!\n잠깐! 들어가려면 열쇠가 2개 필요해.\n강 근처에서 파란 열쇠를 찾았어.\n빨간 문은 만지지 마.",
+          "translations": [
+            "¡Mina, la puerta está abierta!\n¡Espera! Necesitamos 2 llaves para entrar.\nEncontré la llave azul cerca del río.\nNo toques la puerta roja.",
+            "¡Mina, la puerta se abrió!\n¡Espera! Para entrar necesitamos 2 llaves.\nHallé la llave azul cerca del río.\nNo toques la puerta roja."
           ],
           "required_terms": [
             "Mina",
             "2",
             "azul",
+            "río",
             "no",
             "roja"
           ]
@@ -238,94 +292,141 @@
         [
           "encontré",
           "hallé"
+        ],
+        [
+          "puerta",
+          "verja"
         ]
-      ],
-      "artwork_sha256": "e83f33cb6bf8ff7e8b53e14b0039b39dbdffc2a8e29241bafbfd4704cb092053"
+      ]
     },
     {
-      "name": "vertical-japanese",
-      "style": "vertical",
-      "pdf": "vertical-japanese.pdf",
-      "source_language": "jpn",
+      "name": "korean-formal-notice",
+      "pdf": "korean-formal-notice.pdf",
+      "source_language": "ko-KR",
       "pages": [
         {
-          "source": "今日の天気は晴れです。\n電車は午後3時に出発します。\n青い切符を忘れないでください。",
+          "source": "주민 안내문\n2026년 3월 15일(일) 오전 9시부터 단수가 예정되어 있습니다.\n공사는 약 4시간 동안 진행됩니다.\n이번 달 관리비는 세대당 3만 5천 원입니다.\n불편을 드려 죄송합니다.\n문의 사항은 관리사무소(02-555-0147)로 연락해 주십시오.",
           "translations": [
-            "Hoy hace buen tiempo.\nEl tren sale a las 3 de la tarde.\nNo olvides el billete azul.",
-            "Hoy está soleado.\nEl tren parte a las 3 de la tarde.\nNo olvide el billete azul."
+            "Aviso para los residentes\nEl domingo 15 de marzo de 2026 se cortará el suministro de agua a partir de las 9 de la mañana.\nLas obras durarán unas 4 horas.\nLa cuota de mantenimiento de este mes es de 35.000 wones por vivienda.\nLamentamos las molestias.\nPara cualquier consulta, comuníquese con la oficina de administración (02-555-0147).",
+            "Aviso a los vecinos\nEstá previsto un corte de agua el domingo 15 de marzo de 2026 a partir de las 9 de la mañana.\nLos trabajos durarán aproximadamente 4 horas.\nLos gastos de comunidad de este mes son de 35.000 wones por hogar.\nDisculpen las molestias.\nSi tienen alguna pregunta, contacten con la oficina de administración (02-555-0147)."
           ],
           "required_terms": [
-            "3",
-            "no",
-            "azul"
+            "domingo",
+            "15",
+            "marzo",
+            "2026",
+            "9",
+            "4",
+            "wones",
+            "02-555-0147"
           ]
         }
       ],
       "synonyms": [
         [
-          "sale",
-          "parte"
+          "35.000",
+          "35000"
         ],
         [
-          "billete",
-          "boleto"
+          "obras",
+          "trabajos"
+        ],
+        [
+          "unas",
+          "aproximadamente"
+        ],
+        [
+          "vivienda",
+          "hogar"
         ]
       ]
     },
     {
-      "name": "scientific-response-study",
-      "pdf": "scientific-response-study.pdf",
-      "style": "scientific-line",
-      "source_language": "eng",
+      "name": "chinese-simplified-multipage",
+      "pdf": "chinese-simplified-multipage.pdf",
+      "source_language": "zh-CN",
       "pages": [
         {
-          "source": "JOURNAL OF SYNTHETIC METHODS | TRANSLATION BENCHMARK\n\nTemporal response in simulated sensors\n\nMira Vale and Noah Chen\n\nExample Research Laboratory | Fictional author affiliations\n\nFICTIONAL STUDY: invented text and data for translation testing.\n\nABSTRACT\nThis fictional experiment examines how a simulated sensor responds to repeated light pulses. Two groups of virtual devices were observed for five days. The treatment group received a stronger pulse than the control group. Both groups showed rising output, but the treated devices increased more rapidly. All observations were generated solely for this translation benchmark. The values describe no physical experiment and support no claim about a real material.\n\n1 INTRODUCTION\nRepeated measurements help distinguish a gradual response from an isolated fluctuation. In this demonstration, response is expressed in arbitrary units rather than a calibrated physical scale. The objective is to compare two trajectories while preserving units, group labels, and the direction of the reported difference. A larger value indicates a stronger simulated signal, not better device quality.\n\n2 METHODS\nWe defined five observations at days 0, 1, 2, 3, and 4. Control values were 12, 26, 41, 55, and 68 units. Treatment values were 14, 35, 54, 76, and 94 units. The values were fixed by design and were not sampled from real devices. We connected successive observations with straight segments. No error bars or statistical tests were calculated.\n\nINPUT\nSIMULATE\nANALYZE\n\n3 RESULTS\nAt day 0, the control response was 12 units and the treatment response was 14 units. By day 4, the values had reached 68 and 94 units, respectively. The final difference was therefore 26 units. Neither curve decreased during the observation period. These deterministic examples contain no estimates of uncertainty and should not be interpreted as statistically significant.\n\nFigure 1. Simulated sensor trajectories, days 0 to 4.\nBlue: control. Orange: treatment. All values are fictional.\n\nResponse (a.u.)\n0\n25\n50\n75\n100\n0\n1\n2\n3\n4\nTime (days)\nControl\nTreatment\n\n4 DISCUSSION\nThe treatment curve rises faster than the control curve in this constructed example. That pattern does not establish a causal effect in a real system. We did not model measurement error, biological variability, or changes in temperature. A real study would require independent samples and uncertainty estimates before drawing a conclusion. The figure tests translation and preservation of scientific qualifiers.\n\nREFERENCES - FICTIONAL ENTRIES\n[1] Vale M. Simulated research methods. Invented reference, 2026.\n[2] Chen N. Reporting constructed data. Invented reference, 2026.\n\nSYNTHETIC TRANSLATION FIXTURE | Page 1 of 1 | Not a real publication",
+          "source": "社区图书馆通知\n自二〇二六年三月一日起，图书馆每天上午九点开放，晚上八点关闭。\n每位读者最多可借五本书，借期为二十一天。\n逾期每天收取零点五元罚款。",
           "translations": [
-            "REVISTA DE MÉTODOS SINTÉTICOS | PRUEBA DE TRADUCCIÓN\n\nRespuesta temporal en sensores simulados\n\nMira Vale y Noah Chen\n\nLaboratorio de Investigación de Ejemplo | Afiliaciones ficticias de los autores\n\nESTUDIO FICTICIO: texto y datos inventados para probar la traducción.\n\nRESUMEN\nEste experimento ficticio examina cómo responde un sensor simulado a pulsos de luz repetidos. Se observaron dos grupos de dispositivos virtuales durante cinco días. El grupo de tratamiento recibió un pulso más intenso que el grupo de control. Ambos grupos mostraron un aumento de la salida, pero los dispositivos tratados aumentaron con mayor rapidez. Todas las observaciones se generaron únicamente para esta prueba de traducción. Los valores no describen ningún experimento físico ni respaldan afirmaciones sobre un material real.\n\n1 INTRODUCCIÓN\nLas mediciones repetidas ayudan a distinguir una respuesta gradual de una fluctuación aislada. En esta demostración, la respuesta se expresa en unidades arbitrarias en lugar de una escala física calibrada. El objetivo es comparar dos trayectorias conservando las unidades, las etiquetas de los grupos y la dirección de la diferencia indicada. Un valor mayor indica una señal simulada más intensa, no una mejor calidad del dispositivo.\n\n2 MÉTODOS\nDefinimos cinco observaciones en los días 0, 1, 2, 3 y 4. Los valores de control fueron 12, 26, 41, 55 y 68 unidades. Los valores de tratamiento fueron 14, 35, 54, 76 y 94 unidades. Los valores se fijaron por diseño y no se obtuvieron de dispositivos reales. Conectamos las observaciones sucesivas mediante segmentos rectos. No se calcularon barras de error ni pruebas estadísticas.\n\nENTRADA\nSIMULAR\nANALIZAR\n\n3 RESULTADOS\nEn el día 0, la respuesta de control fue de 12 unidades y la respuesta de tratamiento fue de 14 unidades. En el día 4, los valores habían alcanzado 68 y 94 unidades, respectivamente. Por tanto, la diferencia final fue de 26 unidades. Ninguna curva disminuyó durante el período de observación. Estos ejemplos deterministas no incluyen estimaciones de incertidumbre y no deben interpretarse como estadísticamente significativos.\n\nFigura 1. Trayectorias de sensores simulados, de los días 0 a 4.\nAzul: control. Naranja: tratamiento. Todos los valores son ficticios.\n\nRespuesta (u.a.)\n0\n25\n50\n75\n100\n0\n1\n2\n3\n4\nTiempo (días)\nControl\nTratamiento\n\n4 DISCUSIÓN\nLa curva de tratamiento aumenta más rápidamente que la curva de control en este ejemplo construido. Ese patrón no demuestra un efecto causal en un sistema real. No modelamos el error de medición, la variabilidad biológica ni los cambios de temperatura. Un estudio real requeriría muestras independientes y estimaciones de incertidumbre antes de llegar a una conclusión. La figura pone a prueba la traducción y la conservación de los matices científicos.\n\nREFERENCIAS - ENTRADAS FICTICIAS\n[1] Vale M. Métodos de investigación simulada. Referencia inventada, 2026.\n[2] Chen N. Presentación de datos construidos. Referencia inventada, 2026.\n\nEJEMPLO SINTÉTICO DE TRADUCCIÓN | Página 1 de 1 | No es una publicación real"
+            "Aviso de la biblioteca comunitaria\nA partir del 1 de marzo de 2026, la biblioteca abrirá todos los días a las 9 de la mañana y cerrará a las 8 de la noche.\nCada lector puede tomar prestados como máximo 5 libros durante 21 días.\nPor cada día de retraso se cobrará una multa de 0,5 yuanes.",
+            "Aviso de la biblioteca del barrio\nDesde el 1 de marzo de 2026, la biblioteca abre cada día a las 9 de la mañana y cierra a las 8 de la noche.\nCada lector puede llevarse hasta 5 libros por un plazo de 21 días.\nLos retrasos se multan con 0,5 yuanes por día."
           ],
           "required_terms": [
-            "Mira Vale",
-            "Noah Chen",
+            "1",
+            "marzo",
+            "2026",
+            "9",
+            "8",
+            "21",
+            "yuanes"
+          ]
+        },
+        {
+          "source": "儿童阅览室\n儿童阅览室位于二楼东侧。\n十二岁以下的儿童须由家长陪同。\n请勿在阅览室内饮食。\n暑假期间将举办绘本故事会，费用全免。",
+          "translations": [
+            "Sala de lectura infantil\nLa sala de lectura infantil está en el lado este de la segunda planta.\nLos niños menores de 12 años deben ir acompañados de sus padres.\nNo se permite comer ni beber en la sala de lectura.\nDurante las vacaciones de verano habrá sesiones de cuentos ilustrados totalmente gratuitas.",
+            "Sala de lectura para niños\nLa sala de lectura para niños se encuentra en el ala este del segundo piso.\nLos menores de 12 años deben estar acompañados por sus padres.\nNo coma ni beba dentro de la sala de lectura.\nEn las vacaciones de verano se organizarán cuentacuentos con libros ilustrados, sin ningún coste."
+          ],
+          "required_terms": [
+            "este",
             "12",
-            "14",
-            "26",
-            "68",
-            "94"
+            "no",
+            "verano"
           ]
         }
       ],
-      "synonyms": []
+      "synonyms": [
+        [
+          "5",
+          "cinco"
+        ],
+        [
+          "0,5",
+          "0.5"
+        ],
+        [
+          "planta",
+          "piso"
+        ],
+        [
+          "gratuitas",
+          "gratis"
+        ]
+      ]
     },
     {
-      "name": "scientific-cohort-study",
-      "pdf": "scientific-cohort-study.pdf",
-      "style": "scientific-bar",
-      "source_language": "eng",
+      "name": "chinese-traditional-vertical",
+      "style": "vertical",
+      "pdf": "chinese-traditional-vertical.pdf",
+      "source_language": "zh-TW",
       "pages": [
         {
-          "source": "JOURNAL OF SYNTHETIC METHODS | TRANSLATION BENCHMARK\n\nComparative analysis of simulated cohorts\n\nMira Vale and Noah Chen\n\nExample Research Laboratory | Fictional author affiliations\n\nFICTIONAL STUDY: invented text and data for translation testing.\n\nABSTRACT\nThis fictional comparison summarizes the output of four simulated cohorts under two processing conditions. Each cohort is represented by one control value and one treatment value. The treatment condition produces a larger response in every cohort, while both conditions increase from cohort A to cohort D. The chart and all numerical values are invented for document translation testing. No people, animals, or laboratory specimens were involved.\n\n1 INTRODUCTION\nGrouped bar charts allow related values to be compared without implying that the groups form a time series. Here, A, B, C, and D identify four independent synthetic cohorts. The vertical axis uses arbitrary response units. Cohort labels are identifiers, not rankings. This page tests whether translation preserves the pairing of values, the legend, and the distinction between observation and interpretation.\n\n2 METHODS\nWe assigned the control values 22, 36, 51, and 64 units to cohorts A, B, C, and D. The matching treatment values were 35, 54, 76, and 91 units. Values were fixed by design rather than sampled from a probability distribution. Each pair was drawn at the same horizontal position. We did not calculate a mean, standard deviation, or confidence interval.\n\nINPUT\nSIMULATE\nANALYZE\n\n3 RESULTS\nThe treatment value exceeded the control value by 13 units in cohort A, 18 units in cohort B, 25 units in cohort C, and 27 units in cohort D. Cohort D had the largest response under both conditions. The smallest absolute difference appeared in cohort A. These statements summarize the invented values only; they are not evidence of an effect in a population.\n\nFigure 1. Paired synthetic responses in cohorts A to D.\nBlue: control. Orange: treatment. No uncertainty estimates.\n\nResponse (a.u.)\n0\n25\n50\n75\n100\nA\nB\nC\nD\nSynthetic cohort\nControl\nTreatment\n\n4 DISCUSSION\nA taller bar is easier to notice, but its height alone does not establish reliability. This example includes no replicates, uncertainty bars, or significance tests. The differences cannot be generalized to an external population. A real investigation would need independent measurements and a justified analysis plan. Correct translation must retain the cohort identifiers, numerical values, units, and limitations.\n\nREFERENCES - FICTIONAL ENTRIES\n[1] Vale M. Simulated research methods. Invented reference, 2026.\n[2] Chen N. Reporting constructed data. Invented reference, 2026.\n\nSYNTHETIC TRANSLATION FIXTURE | Page 1 of 1 | Not a real publication",
+          "source": "茶館營業公告\n本店每週二公休。\n營業時間為上午十一點至晚上十點。\n烏龍茶每壺新臺幣一百八十元。\n歡迎預約包廂。",
           "translations": [
-            "REVISTA DE MÉTODOS SINTÉTICOS | PRUEBA DE TRADUCCIÓN\n\nAnálisis comparativo de cohortes simuladas\n\nMira Vale y Noah Chen\n\nLaboratorio de Investigación de Ejemplo | Afiliaciones ficticias de los autores\n\nESTUDIO FICTICIO: texto y datos inventados para probar la traducción.\n\nRESUMEN\nEsta comparación ficticia resume la salida de cuatro cohortes simuladas bajo dos condiciones de procesamiento. Cada cohorte está representada por un valor de control y un valor de tratamiento. La condición de tratamiento produce una respuesta mayor en todas las cohortes, mientras que ambas condiciones aumentan desde la cohorte A hasta la cohorte D. El gráfico y todos los valores numéricos se inventaron para probar la traducción de documentos. No participaron personas, animales ni muestras de laboratorio.\n\n1 INTRODUCCIÓN\nLos gráficos de barras agrupadas permiten comparar valores relacionados sin implicar que los grupos formen una serie temporal. Aquí, A, B, C y D identifican cuatro cohortes sintéticas independientes. El eje vertical utiliza unidades de respuesta arbitrarias. Las etiquetas de las cohortes son identificadores, no clasificaciones. Esta página comprueba si la traducción conserva el emparejamiento de los valores, la leyenda y la distinción entre observación e interpretación.\n\n2 MÉTODOS\nAsignamos los valores de control de 22, 36, 51 y 64 unidades a las cohortes A, B, C y D. Los valores de tratamiento correspondientes fueron 35, 54, 76 y 91 unidades. Los valores se fijaron por diseño en lugar de obtenerse de una distribución de probabilidad. Cada par se dibujó en la misma posición horizontal. No calculamos una media, una desviación estándar ni un intervalo de confianza.\n\nENTRADA\nSIMULAR\nANALIZAR\n\n3 RESULTADOS\nEl valor de tratamiento superó al valor de control en 13 unidades en la cohorte A, 18 unidades en la cohorte B, 25 unidades en la cohorte C y 27 unidades en la cohorte D. La cohorte D presentó la respuesta más alta en ambas condiciones. La menor diferencia absoluta apareció en la cohorte A. Estas afirmaciones solo resumen los valores inventados; no constituyen pruebas de un efecto en una población.\n\nFigura 1. Respuestas sintéticas emparejadas en las cohortes A a D.\nAzul: control. Naranja: tratamiento. Sin estimaciones de incertidumbre.\n\nRespuesta (u.a.)\n0\n25\n50\n75\n100\nA\nB\nC\nD\nCohorte sintética\nControl\nTratamiento\n\n4 DISCUSIÓN\nUna barra más alta es más fácil de percibir, pero su altura por sí sola no demuestra fiabilidad. Este ejemplo no incluye réplicas, barras de incertidumbre ni pruebas de significación. Las diferencias no pueden generalizarse a una población externa. Una investigación real necesitaría mediciones independientes y un plan de análisis justificado. Una traducción correcta debe conservar los identificadores de las cohortes, los valores numéricos, las unidades y las limitaciones.\n\nREFERENCIAS - ENTRADAS FICTICIAS\n[1] Vale M. Métodos de investigación simulada. Referencia inventada, 2026.\n[2] Chen N. Presentación de datos construidos. Referencia inventada, 2026.\n\nEJEMPLO SINTÉTICO DE TRADUCCIÓN | Página 1 de 1 | No es una publicación real"
+            "Aviso de horario de la casa de té\nEl local cierra todos los martes.\nEl horario es de 11 de la mañana a 10 de la noche.\nUna tetera de té oolong cuesta 180 dólares taiwaneses.\nSe aceptan reservas de salas privadas.",
+            "Horario de la casa de té\nEl establecimiento descansa todos los martes.\nAbrimos de 11 de la mañana a 10 de la noche.\nCada tetera de té oolong cuesta 180 dólares taiwaneses.\nPuede reservar un reservado privado."
           ],
           "required_terms": [
-            "Mira Vale",
-            "Noah Chen",
-            "22",
-            "36",
-            "51",
-            "64",
-            "35",
-            "54",
-            "76",
-            "91",
-            "13",
-            "18",
-            "25",
-            "27"
+            "martes",
+            "11",
+            "10",
+            "180",
+            "oolong",
+            "taiwaneses"
           ]
         }
       ],
-      "synonyms": []
+      "synonyms": [
+        [
+          "local",
+          "establecimiento"
+        ],
+        [
+          "cierra",
+          "descansa"
+        ]
+      ]
     }
   ]
 }

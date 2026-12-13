@@ -15,6 +15,8 @@ type SampleStyle = Literal[
     "manga",
     "manhwa",
     "vertical",
+    "furigana",
+    "scanned-vertical",
 ]
 
 

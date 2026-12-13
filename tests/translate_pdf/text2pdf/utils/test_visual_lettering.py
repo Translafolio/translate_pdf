@@ -27,7 +27,7 @@ from translate_pdf.translate.model.metadata import (
 
 def _font(path: Path | None = None) -> FontAsset:
     if path is None:
-        path = Path(__file__).resolve().parents[4] / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
+        path = Path(__file__).resolve().parents[4] / "src" / "translate_pdf" / "fonts" / "Noto Sans" / "NotoSans-Variable.ttf"
     return FontAsset("Noto Sans", "Regular", path, ImageFont.truetype(path, 20))
 
 
@@ -227,7 +227,7 @@ def test_font_fallback_chain_keeps_preferred_fonts_first() -> None:
     primary = _font()
     montserrat_path = (
         Path(__file__).resolve().parents[4]
-        / "fonts"
+        / "src" / "translate_pdf" / "fonts"
         / "Montserrat"
         / "Montserrat-Variable.ttf"
     )
@@ -320,13 +320,13 @@ def test_visual_page_records_unavailable_glyph_fallback(
 def test_lettering_uses_font_stack_and_archives_every_font() -> None:
     primary_path = (
         Path(__file__).resolve().parents[4]
-        / "fonts"
+        / "src" / "translate_pdf" / "fonts"
         / "Montserrat"
         / "Montserrat-Variable.ttf"
     )
     fallback_path = (
         Path(__file__).resolve().parents[4]
-        / "fonts"
+        / "src" / "translate_pdf" / "fonts"
         / "Noto Sans JP"
         / "NotoSansJP-Variable.ttf"
     )
@@ -373,7 +373,7 @@ def test_available_font_resolution_and_placement_text(
     with pytest.raises(ValueError, match="unavailable"):
         visual_lettering._available_fonts((font,), "Missing Family")
 
-    montserrat_path = Path(__file__).resolve().parents[4] / "fonts" / "Montserrat" / "Montserrat-Variable.ttf"
+    montserrat_path = Path(__file__).resolve().parents[4] / "src" / "translate_pdf" / "fonts" / "Montserrat" / "Montserrat-Variable.ttf"
     resolved = visual_lettering._available_fonts((), montserrat_path.as_posix())
     assert len(resolved) == 1
     assert resolved[0].family

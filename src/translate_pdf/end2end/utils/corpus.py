@@ -7,6 +7,7 @@ from typing import cast
 from translate_pdf.shared.language.model.language import Language
 
 from ..model.benchmark_case import BenchmarkCase, SampleStyle
+from ..model.constant import SAMPLE_STYLES
 from ..model.reference_page import ReferencePage
 from .scoring import synonym_map, tokenize
 
@@ -69,16 +70,7 @@ def _load_case(item: object, case_directory: Path) -> BenchmarkCase:
         or style not in {"manga", "manhwa"}
     ):
         raise ValueError("Comic artwork must reference a SHA-256 digest")
-    if style not in (
-        "text",
-        "scanned",
-        "scientific",
-        "scientific-line",
-        "scientific-bar",
-        "manga",
-        "manhwa",
-        "vertical",
-    ):
+    if style not in SAMPLE_STYLES:
         raise ValueError("Unknown sample style")
     return BenchmarkCase(
         name,
@@ -108,7 +100,18 @@ def _load_reference_page(value: object) -> ReferencePage:
             _contains(reference, term) for reference in translations
         ):
             raise ValueError("Required terms must occur in every accepted translation")
-    return ReferencePage(source, translations, required)
+    ruby = tuple(_load_ruby(item, source) for item in entries(raw.get("ruby", [])))
+    return ReferencePage(source, translations, required, ruby)
+
+
+def _load_ruby(value: object, source: str) -> tuple[str, str]:
+    pair = entries(value)
+    if len(pair) != 2:
+        raise ValueError("Furigana entries need a word and its reading")
+    word, reading = text(pair[0]), text(pair[1])
+    if word not in source:
+        raise ValueError("Furigana words must occur in the page source")
+    return word, reading
 
 
 def _contains(reference: str, term: str) -> bool:
@@ -161,6 +164,7 @@ def case_definition(case: BenchmarkCase) -> dict[str, object]:
                 "source": page.source,
                 "translations": page.translations,
                 "required_terms": page.required_terms,
+                **({"ruby": page.ruby} if page.ruby else {}),
             }
             for page in case.pages
         ],

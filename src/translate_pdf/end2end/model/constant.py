@@ -1,4 +1,26 @@
 
+SAMPLE_FONTS = {
+    "jpn": "japan",
+    "ko-KR": "korea",
+    "zh-CN": "china-s",
+    "zh-TW": "china-t",
+}
+SAMPLE_STYLES = (
+    "text",
+    "scanned",
+    "scientific",
+    "scientific-line",
+    "scientific-bar",
+    "manga",
+    "manhwa",
+    "vertical",
+    "furigana",
+    "scanned-vertical",
+)
+SAMPLE_VERTICAL_STYLES = frozenset({"vertical", "furigana", "scanned-vertical"})
+SAMPLE_SCANNED_STYLES = frozenset({"scanned", "scanned-vertical"})
+SAMPLE_VERTICAL_PUNCTUATION = "。、，"
+SAMPLE_PAPER_COLOR = (0.95, 0.93, 0.88)
 SCORER_VERSION = "word-error-synonyms-v1"
 COMPARISON_PAGE_WIDTH = 1190.55
 COMPARISON_PAGE_HEIGHT = 841.89
