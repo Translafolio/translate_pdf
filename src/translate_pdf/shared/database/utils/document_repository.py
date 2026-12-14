@@ -12,10 +12,12 @@ import pymupdf
 
 from ....ocr2pdf.model.constant import (
     DETECTED_BOX_SETTINGS,
+    EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
     LLM_OCR_GLOSSARY_MAX_TERMS,
     LLM_OCR_GLOSSARY_PROMPT,
+    LLM_OCR_REREAD_SETTINGS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
 )
@@ -81,6 +83,10 @@ def hash_ocr_configuration(
         config_payload["page_bands"] = LLM_OCR_BAND_SETTINGS
         config_payload["detected_boxes"] = DETECTED_BOX_SETTINGS
         config_payload["response_format"] = build_llm_ocr_response_format()
+        config_payload["reread"] = {
+            **LLM_OCR_REREAD_SETTINGS,
+            "expected_scripts": EXPECTED_SCRIPTS_BY_OCR_CODE,
+        }
     terms = sorted({term.strip() for term in glossary_terms if term.strip()})
     if terms:
         # Added only when set, so OCR without a glossary keeps its cache keys.

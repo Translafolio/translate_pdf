@@ -10,9 +10,11 @@ from typing import Protocol
 import pymupdf
 
 from ...ocr2pdf.model.constant import (
+    EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
     LLM_OCR_GLOSSARY_PROMPT,
+    LLM_OCR_REREAD_SETTINGS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
 )
@@ -125,6 +127,10 @@ def build_final_pdf_cache_settings(
         settings["skip_translation"] = True
     settings["image_processing"] = dict(LLM_IMAGE_SETTINGS)
     settings["ocr_page_bands"] = dict(LLM_OCR_BAND_SETTINGS)
+    settings["ocr_reread"] = {
+        **LLM_OCR_REREAD_SETTINGS,
+        "expected_scripts": EXPECTED_SCRIPTS_BY_OCR_CODE,
+    }
     settings["glossary_rules"] = {
         "ocr_prompt": LLM_OCR_GLOSSARY_PROMPT,
         "translation_prompt": GLOSSARY_PROMPT,

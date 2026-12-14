@@ -24,7 +24,9 @@ from translate_pdf.ocr2pdf.utils.llm_ocr_response import (
     _as_optional_font_family,
     _as_positive_number,
     _as_positive_number_or_zero,
+    build_llm_ocr_region_response_format,
     build_llm_ocr_response_format,
+    parse_llm_ocr_region_response,
     parse_llm_ocr_response,
 )
 from translate_pdf.translate.model.translation_response_error import (
@@ -82,6 +84,15 @@ def test_llm_ocr_response_invalid_envelopes(content: str, error: type[Exception]
     else:
         with pytest.raises(error):
             parse_llm_ocr_response(content, PAGE_BOUNDS)
+
+
+def test_llm_ocr_region_response_reads_one_text() -> None:
+    schema = build_llm_ocr_region_response_format()
+    assert schema["type"] == "json_schema"
+    assert parse_llm_ocr_region_response('{"text": "  ルフィ  "}') == "ルフィ"
+    assert parse_llm_ocr_region_response('```json\n{"text": ""}\n```') == ""
+    with pytest.raises(TypeError, match="must contain text"):
+        parse_llm_ocr_region_response('{"text": 3}')
 
 
 def test_llm_ocr_response_validates_fields_and_coordinates() -> None:

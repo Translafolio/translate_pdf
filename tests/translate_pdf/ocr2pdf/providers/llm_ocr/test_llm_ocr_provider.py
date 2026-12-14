@@ -6,16 +6,20 @@ from typing import Self
 import pymupdf
 import pytest
 
+from translate_pdf.ocr2pdf.model.constant import LLM_OCR_REREAD_MAX_REGIONS
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
 from translate_pdf.ocr2pdf.model.llm_ocr_response_error import LlmOcrResponseError
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox, TextMetadata
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_result import OcrResult
+from translate_pdf.ocr2pdf.model.suspicious_read_reason import SuspiciousReadReason
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.ocr2pdf.providers.llm_ocr import llm_ocr_provider as llm_module
 from translate_pdf.ocr2pdf.providers.llm_ocr.llm_ocr_provider import (
     LLM_OCR_MAX_RESPONSE_ATTEMPTS,
     LlmOcrProvider,
     _build_page_text,
+    _is_better_reading,
     _parse_image_response,
 )
 
@@ -201,6 +205,8 @@ def test_extract_page_success_and_non_fallbackable_error(
     provider = LlmOcrProvider(LlmOcrConfig())
     monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
     monkeypatch.setattr(provider, "_read_image", lambda *args, **kwargs: [_span(), _span("second")])
+    # Latin sample text on a Japanese page would otherwise be re-read from a crop.
+    monkeypatch.setattr(provider, "_reread_suspicious_regions", lambda *args: args[-1])
     page = FakePage()
     ocr_config = OCRConfig()
 
@@ -316,8 +322,143 @@ def test_image_request_contains_page_prompt_schema_and_image(
     assert request["disable_thinking"] is True
 
 
+def _region(
+    text: str,
+    kind: TextRegionKind = TextRegionKind.DIALOGUE,
+    box: BoundingBox | None = None,
+) -> TextMetadata:
+    return TextMetadata(text, None, "20px", box or BoundingBox(10, 10, 40, 100), kind)
+
+
 def test_glossary_terms_become_a_prompt_hint() -> None:
     assert LlmOcrProvider(LlmOcrConfig())._glossary_hint == ""
     provider = LlmOcrProvider(LlmOcrConfig(), [" ルフィ ", "ルフィ", " ", "エルバフ"])
     assert provider._glossary_terms == ("ルフィ", "エルバフ")
     assert "ルフィ, エルバフ" in provider._glossary_hint
+
+
+def test_reread_keeps_better_readings_and_skips_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(), ["エルバフ"])
+    metadata = [
+        _region("Hello there"),
+        _region("エルバフ!!", TextRegionKind.SOUND_EFFECT),
+        _region("Wrong again"),
+        _region("こんな場所で"),
+        _region("エルバフ!!", TextRegionKind.SOUND_EFFECT),
+    ]
+    answers: list[object] = [
+        "こんな場所で",
+        "シュルッ!",
+        LlmOcrResponseError("bad region"),
+        "802N",
+    ]
+    hints: list[bool] = []
+
+    def read_region(page: object, box: BoundingBox, ocr_code: str, *, use_hints: bool) -> str:
+        hints.append(use_hints)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return str(answer)
+
+    monkeypatch.setattr(provider, "_read_region", read_region)
+
+    result = provider._reread_suspicious_regions(FakePage(), 1, OCRConfig(), metadata)
+
+    assert [span.text for span in result] == [
+        "こんな場所で",
+        "シュルッ!",
+        "Wrong again",
+        "こんな場所で",
+        "エルバフ!!",
+    ]
+    assert hints == [True, False, True, False]
+
+
+def test_reread_is_limited_per_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    metadata = [_region("Hello there") for _ in range(LLM_OCR_REREAD_MAX_REGIONS + 2)]
+    calls: list[BoundingBox] = []
+    monkeypatch.setattr(
+        provider,
+        "_read_region",
+        lambda page, box, ocr_code, use_hints: calls.append(box) or "",
+    )
+
+    result = provider._reread_suspicious_regions(FakePage(), 1, OCRConfig(), metadata)
+
+    assert result == metadata
+    assert len(calls) == LLM_OCR_REREAD_MAX_REGIONS
+
+
+def test_read_region_crops_the_page_and_parses_the_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=200, height=300)
+    provider = LlmOcrProvider(LlmOcrConfig(model="model-x"), ["ルフィ"])
+    clips: list[pymupdf.Rect] = []
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        llm_module,
+        "render_llm_page_image",
+        lambda page, dpi, model, clip: clips.append(clip) or "data:image/png;base64,x",
+    )
+    answers = iter(
+        [_response('{"text": " ルフィ "}'), _response('{"text": 1}'), _response("")]
+    )
+    monkeypatch.setattr(
+        llm_module,
+        "complete",
+        lambda config, messages, **kwargs: prompts.append(messages[0]["content"][0]["text"])
+        or next(answers),
+    )
+
+    box = BoundingBox(150, 10, 40, 100)
+    assert provider._read_region(page, box, "jpn") == "ルフィ"
+    assert clips[0] == pymupdf.Rect(135, 0, 200, 125)
+    assert "ルフィ" in prompts[0]
+
+    with pytest.raises(LlmOcrResponseError, match="must contain text"):
+        provider._read_region(page, box, "jpn", use_hints=False)
+    assert "ルフィ" not in prompts[1]
+
+    with pytest.raises(LlmOcrResponseError):
+        provider._read_region(page, box, "jpn")
+
+    with pytest.raises(ValueError, match="outside the page"):
+        provider._read_region(page, BoundingBox(500, 500, 10, 10), "jpn")
+    document.close()
+
+
+SMALL_BOX = BoundingBox(0, 0, 40, 100)
+LARGE_BOX = BoundingBox(0, 0, 200, 300)
+
+
+@pytest.mark.parametrize(
+    ("original", "candidate", "reason", "box", "accepted"),
+    [
+        ("Hello", " ", SuspiciousReadReason.UNEXPECTED_SCRIPT, SMALL_BOX, False),
+        ("Hello there", "こんにちは", SuspiciousReadReason.UNEXPECTED_SCRIPT, SMALL_BOX, True),
+        ("Hello there", "Hello again", SuspiciousReadReason.UNEXPECTED_SCRIPT, SMALL_BOX, False),
+        ("あ", "あい", SuspiciousReadReason.PARTIAL_READ, LARGE_BOX, True),
+        ("あい", "あ", SuspiciousReadReason.PARTIAL_READ, LARGE_BOX, False),
+        ("Hello there", "あ", SuspiciousReadReason.UNEXPECTED_SCRIPT, LARGE_BOX, False),
+        ("エルバフ!!", "エルバフ!!", SuspiciousReadReason.NAME_IN_SOUND_EFFECT, SMALL_BOX, False),
+        ("エルバフ!!", "802N", SuspiciousReadReason.NAME_IN_SOUND_EFFECT, SMALL_BOX, False),
+        ("エルバフ!!", "シュルッ!", SuspiciousReadReason.NAME_IN_SOUND_EFFECT, SMALL_BOX, True),
+    ],
+)
+def test_is_better_reading(
+    original: str,
+    candidate: str,
+    reason: SuspiciousReadReason,
+    box: BoundingBox,
+    accepted: bool,
+) -> None:
+    assert (
+        _is_better_reading(_region(original, box=box), _region(candidate, box=box), reason, "jpn")
+        is accepted
+    )
