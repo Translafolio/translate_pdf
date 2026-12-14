@@ -74,6 +74,21 @@ INPAINT_TONE_DENSITY = 0.08
 INPAINT_TEXTURE_SEARCH = 8
 INPAINT_TEXTURE_MATCH_TOLERANCE = 24.0
 INPAINT_TEXTURE_DETAIL_RATIO = 4
+# Dotted gradients, such as a shaded speech bubble, are refilled with a smooth
+# surface fitted around the erase box: their grain hides the lettering's edges.
+# Brightness change across the box surroundings that counts as a gradient.
+INPAINT_GRADIENT_MINIMUM_RANGE = 40.0
+# Typical grain, as the median distance from the local background, of a dotted
+# gradient. Flat paper has none and textured artwork has more.
+INPAINT_GRADIENT_MINIMUM_GRAIN = 5.0
+INPAINT_GRADIENT_MAXIMUM_GRAIN = 20.0
+# Median error of the fitted surface; larger means the surroundings hold
+# borders or artwork rather than one gradient.
+INPAINT_GRADIENT_MAXIMUM_FIT_ERROR = 12.0
+# Share of the surroundings, closest to the fitted surface, used for the fill.
+INPAINT_GRADIENT_KEPT_PERCENTILE = 75
+# Extra margin, in points, covering the light outline drawn around lettering.
+INPAINT_GRADIENT_PADDING = 1.5
 # Scanned bubbles: model boxes drift, so locate the enclosed light region that
 # holds the lettering and use its real text and interior bounds.
 BUBBLE_PIXELS_PER_POINT = 2.0
@@ -108,6 +123,13 @@ MEASURED_COLUMN_MINIMUM_ASPECT = 0.9
 MEASURED_FONT_STYLE = "Regular"
 # Horizontal lettering reads well smaller than the CJK columns it replaces.
 MEASURED_CJK_SIZE_RATIO = 0.75
+# A widened box stops this far, in points, before a bubble border or artwork.
+MEASURED_BORDER_MARGIN = 2.0
+# Share of the box height, at top and bottom, not checked for borders.
+MEASURED_BORDER_ROW_TRIM = 0.2
+# Pixels darker than the box background by this much are a border or artwork.
+MEASURED_INK_CONTRAST = 100
+MEASURED_PIXELS_PER_POINT = 2.0
 PDF_POINTS_PER_REM = 12.0
 ARTWORK_LETTERING_KINDS = frozenset(
     {TextRegionKind.SOUND_EFFECT, TextRegionKind.LOGO}

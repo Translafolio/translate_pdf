@@ -16,6 +16,12 @@ from ..model.constant import (
     INPAINT_ENCLOSURE_MINIMUM_CHILDREN,
     INPAINT_ENCLOSURE_SPAN_FRACTION,
     INPAINT_FLAT_BACKGROUND_FRACTION,
+    INPAINT_GRADIENT_KEPT_PERCENTILE,
+    INPAINT_GRADIENT_MAXIMUM_FIT_ERROR,
+    INPAINT_GRADIENT_MAXIMUM_GRAIN,
+    INPAINT_GRADIENT_MINIMUM_GRAIN,
+    INPAINT_GRADIENT_MINIMUM_RANGE,
+    INPAINT_GRADIENT_PADDING,
     INPAINT_INK_TOLERANCE,
     INPAINT_MAX_PIXELS,
     INPAINT_MAXIMUM_INK_FRACTION,
@@ -124,6 +130,8 @@ def _erase_region(
 ) -> tuple[bool, pymupdf.IRect | None]:
     window, region, reach = areas.window, areas.region, areas.reach
     crop = image[window.y0 : window.y1, window.x0 : window.x1]
+    if _fill_dotted_gradient(crop, areas):
+        return True, window
     reach_pixels = crop[reach.y0 : reach.y1, reach.x0 : reach.x1].reshape(-1, 3)
     background = np.median(reach_pixels, axis=0).astype(np.int16)
     distance = np.abs(crop.astype(np.int16) - background).max(axis=2)
@@ -156,6 +164,82 @@ def _erase_region(
     return True, window
 
 
+def _fill_dotted_gradient(crop: RgbImage, areas: _RegionWindow) -> bool:
+    """Refill the erase box of a dotted gradient with a fitted, grained surface.
+
+    Return False, changing nothing, when the surroundings are not one gradient.
+    """
+    region, reach = areas.region, areas.reach
+    height, width = crop.shape[:2]
+    ring = _area_mask(crop.shape[:2], reach) & ~_area_mask(crop.shape[:2], region)
+    if not ring.any():
+        return False
+    # A median wider than a glyph keeps the gradient and drops grain and ink.
+    kernel = max(3, (max(region.width, region.height) // 2) | 1)
+    local = cv2.medianBlur(crop, kernel)
+    grain = float(
+        np.median(
+            np.abs(crop.astype(np.int16) - local.astype(np.int16)).max(axis=2)[ring]
+        )
+    )
+    rows, columns = np.nonzero(ring)
+    smooth = local[rows, columns].mean(axis=1)
+    if (
+        float(np.ptp(smooth)) < INPAINT_GRADIENT_MINIMUM_RANGE
+        or not INPAINT_GRADIENT_MINIMUM_GRAIN <= grain < INPAINT_GRADIENT_MAXIMUM_GRAIN
+    ):
+        return False
+    surroundings = _surface_terms(columns, rows, width, height)
+    fitted, *_ = np.linalg.lstsq(surroundings, smooth, rcond=None)
+    error = np.abs(surroundings @ fitted - smooth)
+    if float(np.median(error)) > INPAINT_GRADIENT_MAXIMUM_FIT_ERROR:
+        return False
+    # Leave out surroundings off the gradient, such as artwork past the border.
+    kept = error <= np.percentile(error, INPAINT_GRADIENT_KEPT_PERCENTILE)
+    rows, columns, surroundings = rows[kept], columns[kept], surroundings[kept]
+    pad = round(INPAINT_GRADIENT_PADDING * areas.pixels_per_point)
+    box = (region + (-pad, -pad, pad, pad)) & pymupdf.IRect(0, 0, width, height)
+    # Fit the real pixels: their mean is the tone, while a median of dots is not.
+    all_rows, all_columns = np.mgrid[0:height, 0:width]
+    every = _surface_terms(all_columns.ravel(), all_rows.ravel(), width, height)
+    surface = np.empty(crop.shape, dtype=np.float64)
+    for channel in range(crop.shape[2]):
+        values = crop[rows, columns, channel].astype(np.float64)
+        coefficients, *_ = np.linalg.lstsq(surroundings, values, rcond=None)
+        surface[:, :, channel] = (every @ coefficients).reshape(height, width)
+    texture = _side_grain(crop.astype(np.float64) - surface, box)
+    crop[box.y0 : box.y1, box.x0 : box.x1] = np.clip(
+        surface[box.y0 : box.y1, box.x0 : box.x1] + texture, 0, 255
+    )
+    return True
+
+
+def _surface_terms(
+    columns: NDArray[np.intp], rows: NDArray[np.intp], width: int, height: int
+) -> NDArray[np.float64]:
+    """Return quadratic surface terms for pixel positions scaled to the crop."""
+    x = columns.astype(np.float64) / width
+    y = rows.astype(np.float64) / height
+    return np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], axis=1)
+
+
+def _side_grain(grain: NDArray[np.float64], box: pymupdf.IRect) -> NDArray[np.float64]:
+    """Return the dot grain beside the box, on the same rows so its tone matches.
+
+    The side with the least strong ink is used; without room on either side
+    the fill stays smooth.
+    """
+    width = grain.shape[1]
+    sides = [
+        grain[box.y0 : box.y1, x0 : x0 + box.width]
+        for x0 in (box.x0 - box.width, box.x1)
+        if 0 <= x0 and x0 + box.width <= width
+    ]
+    if not sides:
+        return np.zeros((box.height, box.width, grain.shape[2]))
+    return min(sides, key=lambda side: float(np.percentile(np.abs(side), 99)))
+
+
 def _is_screentone(
     labels: NDArray[np.int32], stats: NDArray[np.int32], areas: _RegionWindow
 ) -> bool:
@@ -167,9 +251,7 @@ def _is_screentone(
     if not ring.any():
         return False
     dot_area = (INPAINT_TONE_DOT_SIZE * areas.pixels_per_point) ** 2
-    dots = (stats[:, cv2.CC_STAT_AREA] <= dot_area) & (
-        np.arange(len(stats)) > 0
-    )
+    dots = (stats[:, cv2.CC_STAT_AREA] <= dot_area) & (np.arange(len(stats)) > 0)
     return float(np.mean(dots[labels[ring]])) > INPAINT_TONE_DENSITY
 
 
