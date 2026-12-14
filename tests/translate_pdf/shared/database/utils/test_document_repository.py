@@ -95,6 +95,19 @@ def test_pdf_helpers_and_ocr_cache_identity(
     llm_hash = repository.hash_ocr_configuration("llm_ocr", OCRConfig())
     assert llm_hash != local_hash
 
+    # A glossary changes the key only when it has terms, whatever their order.
+    assert repository.hash_ocr_configuration("llm_ocr", OCRConfig(), [" "]) == llm_hash
+    llm_glossary = repository.hash_ocr_configuration(
+        "llm_ocr", OCRConfig(), ["ルフィ", " エルバフ "]
+    )
+    assert llm_glossary != llm_hash
+    assert llm_glossary == repository.hash_ocr_configuration(
+        "llm_ocr", OCRConfig(), ["エルバフ", "ルフィ"]
+    )
+    assert repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(), ["ルフィ"]
+    ) != local_hash
+
 
 def test_document_repository_create_and_lookup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cursor = Cursor(one=(1, "doc.pdf", str(tmp_path / "doc.pdf"), memoryview(b"hash"), "2", datetime.now(), datetime.now()))

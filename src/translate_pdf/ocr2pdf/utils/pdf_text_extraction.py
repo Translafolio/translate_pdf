@@ -24,6 +24,7 @@ from ..model.ocr_config import OCRConfig
 from ..model.page_batch_result import TimedPageResult
 from ..providers.ocr_provider import OcrProvider
 from ..providers.page_range_ocr_worker import PageRangeOcrWorker
+from .glossary_correction import correct_page_glossary_terms
 from .parallel_extraction import extract_parallel_pages, get_page_batch_size
 from .step_report import write_step_reports
 
@@ -98,6 +99,7 @@ def process_pdf_text_extraction(
     no_cache: bool = False,
     write_artifacts: bool = True,
     run_log_path: Path | None = None,
+    glossary_terms: Sequence[str] = (),
 ) -> Ocr2PdfMetadata:
     started_at = perf_counter()
     page_metadata_by_number: dict[int, PageMetadata] = {}
@@ -155,7 +157,11 @@ def process_pdf_text_extraction(
         )
         pages = _track_page_token_usage(pages, token_usage)
         with closing(pages):
-            for timed_page in pages:
+            for extracted_page in pages:
+                timed_page = TimedPageResult(
+                    correct_page_glossary_terms(extracted_page.result, glossary_terms),
+                    extracted_page.duration_seconds,
+                )
                 result = timed_page.result
                 if result.page_number not in remaining_page_numbers:
                     raise ValueError(

@@ -59,6 +59,10 @@ logger = logging.getLogger("translate_pdf.main")
 DOCUMENTS: list[str] = [
     "DOCUMENT_NAME"
 ]
+# Series of the documents, such as "One Piece", which selects its glossary.
+# None guesses it from each PDF's title or file name; a weak guess uses no glossary.
+SERIES: str | None = None
+
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 
@@ -291,6 +295,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
         target_language=TARGET_LANGUAGE,
         no_cache=NO_CACHE,
         skip_translation=SKIP_TRANSLATION,
+        series=SERIES,
     )
 
 
@@ -303,6 +308,7 @@ def _summarize_sdk_config(
             "name": document_name,
             "sourceLanguage": config.source_language,
             "targetLanguage": config.target_language,
+            "series": config.series,
         },
         "paths": {
             "input": INPUT_DIRECTORY.as_posix(),

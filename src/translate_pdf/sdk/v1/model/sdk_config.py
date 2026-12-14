@@ -6,6 +6,7 @@ from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_provider_type import OcrProviderType
 from translate_pdf.shared.config.model.constant import DEFAULT_TARGET_LANGUAGE
 from translate_pdf.shared.language.model.language import Language
+from translate_pdf.shared.series.model.constant import SERIES_TITLE_MAX_LENGTH
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.translate.model.translation_provider_config import (
     TranslationProviderConfig,
@@ -30,6 +31,10 @@ class SdkConfig:
         no_cache: Whether reusable OCR, translation, and PDF entries are bypassed.
         skip_translation: Whether to place the OCR text back untranslated, which
             is useful for checking text placement without a translation model.
+        series: Optional series title, such as ``One Piece``. It selects the
+            glossary and is registered when unknown. When omitted, the series
+            is guessed from the PDF title or file name, and a weak guess uses
+            no glossary.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR
@@ -43,6 +48,7 @@ class SdkConfig:
     target_language: Language = DEFAULT_TARGET_LANGUAGE
     no_cache: bool = False
     skip_translation: bool = False
+    series: str | None = None
 
     def __post_init__(self) -> None:
         """Validate settings and reject values with incompatible types."""
@@ -66,3 +72,12 @@ class SdkConfig:
             raise TypeError("no_cache must be a boolean")
         if not isinstance(self.skip_translation, bool):
             raise TypeError("skip_translation must be a boolean")
+        if self.series is not None:
+            if not isinstance(self.series, str):
+                raise TypeError("series must be a string or None")
+            if not self.series.strip():
+                raise ValueError("series must not be blank")
+            if len(self.series.strip()) > SERIES_TITLE_MAX_LENGTH:
+                raise ValueError(
+                    f"series must be at most {SERIES_TITLE_MAX_LENGTH} characters"
+                )

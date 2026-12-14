@@ -314,3 +314,10 @@ def test_image_request_contains_page_prompt_schema_and_image(
     assert content[1]["image_url"]["url"] == "data:image/png;base64,abc"
     assert request["response_format"]["type"] == "json_schema"
     assert request["disable_thinking"] is True
+
+
+def test_glossary_terms_become_a_prompt_hint() -> None:
+    assert LlmOcrProvider(LlmOcrConfig())._glossary_hint == ""
+    provider = LlmOcrProvider(LlmOcrConfig(), [" ルフィ ", "ルフィ", " ", "エルバフ"])
+    assert provider._glossary_terms == ("ルフィ", "エルバフ")
+    assert "ルフィ, エルバフ" in provider._glossary_hint

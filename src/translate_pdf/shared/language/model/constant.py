@@ -55,3 +55,6 @@ OCR_CODES_BY_TAG = {
     "vi-VN": "vie",
     "zu-ZA": "zul",
 }
+
+# Longest language tag accepted as a translation source language.
+LANGUAGE_TAG_MAX_LENGTH = 35

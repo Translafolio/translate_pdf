@@ -1,16 +1,29 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from translate_pdf.ocr2pdf.model.metadata import Ocr2PdfMetadata
+from translate_pdf.ocr2pdf.model.metadata import (
+    BoundingBox,
+    Ocr2PdfMetadata,
+    PageMetadata,
+    TextMetadata,
+)
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
+from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
+from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
+from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.series.model.series import Series
+from translate_pdf.shared.series.model.series_match import SeriesMatch
+from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.translate.model.metadata import TranslationMetadata
@@ -22,6 +35,11 @@ def _ocr(success: bool = True) -> Ocr2PdfMetadata:
 
 def _translation() -> TranslationMetadata:
     return TranslationMetadata("model", "eng", "spa", 0.0, True, "OK", [], [], empty_token_usage(), 0, 0, [])
+
+
+@pytest.fixture(autouse=True)
+def _no_series(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sdk_module, "resolve_document_series", lambda *args: None)
 
 
 def _sdk(config: SdkConfig | None = None) -> TranslationSDK:
@@ -174,3 +192,127 @@ def test_run_translation_passes_the_skip_setting_to_the_step(
     client._run_translation(_ocr(), tmp_path, False)
 
     assert received == [skip_translation]
+
+
+ONE_PIECE = Series(1, "One Piece")
+
+
+def _ocr_with_logo(text: str) -> Ocr2PdfMetadata:
+    logo = TextMetadata(text, None, "40px", BoundingBox(0, 0, 100, 40), TextRegionKind.LOGO)
+    speech = TextMetadata("ルフィ", None, "20px", BoundingBox(0, 50, 40, 100))
+    return replace(_ocr(), data=[PageMetadata(1, [logo, speech])])
+
+
+def _patch_render(monkeypatch: pytest.MonkeyPatch, pdf_content: bytes) -> None:
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "save_cached_pdf", lambda *args: None)
+
+    def render(*args: object, **kwargs: object) -> None:
+        callback = cast(Callable[[RenderedPdf], None], kwargs["on_rendered_pdf"])
+        callback(RenderedPdf(pdf_content, 1))
+
+    monkeypatch.setattr(sdk_module, "run_text2pdf_step", render)
+
+
+def test_translate_uses_the_series_glossary(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.FILENAME, 1.0)
+    term = GlossaryTerm("エルバフ", "Elbaf", GlossaryTermKind.PLACE)
+    settings: list[dict[str, object]] = []
+    assigned: list[tuple[int, SeriesMatch]] = []
+    glossaries: list[object] = []
+    ocr_terms: list[object] = []
+
+    def cache_settings(*args: object) -> dict[str, object]:
+        result: dict[str, object] = {}
+        settings.append(result)
+        return result
+
+    monkeypatch.setattr(sdk_module, "resolve_document_series", lambda *args: match)
+    monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: (term,))
+    monkeypatch.setattr(sdk_module, "load_glossary_source_terms", lambda *args: ("エルバフ",))
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", cache_settings)
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: assigned.append(args)
+    )
+    _patch_render(monkeypatch, pdf_content)
+    client = _sdk(SdkConfig(no_cache=True))
+    monkeypatch.setattr(
+        client, "_run_ocr", lambda *args: ocr_terms.append(args[-1]) or _ocr()
+    )
+    monkeypatch.setattr(
+        client, "_run_translation", lambda *args: glossaries.append(args[-1]) or _translation()
+    )
+
+    assert client.translate(pdf_content).content == pdf_content
+    assert set(cast(dict[str, str], settings[0]["glossary"])) == {"translation", "ocr"}
+    assert ocr_terms == [("エルバフ",)]
+    assert glossaries == [(term,)]
+    assert assigned == [(2, match)]
+
+
+def test_translate_identifies_the_series_from_title_logos(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.PAGE, 1.0)
+    logos: list[list[str]] = []
+    assigned: list[tuple[int, SeriesMatch]] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: ())
+    monkeypatch.setattr(
+        sdk_module,
+        "match_series_from_page_text",
+        lambda texts: logos.append(list(texts)) or match,
+    )
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: assigned.append(args)
+    )
+    _patch_render(monkeypatch, pdf_content)
+    client = _sdk(SdkConfig(no_cache=True))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr_with_logo("ONE PIECE"))
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    client.translate(pdf_content)
+
+    assert logos == [["ONE PIECE"]]
+    assert assigned == [(2, match)]
+
+
+def test_glossaries_are_skipped_without_translation(monkeypatch: pytest.MonkeyPatch) -> None:
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
+    monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: pytest.fail("loaded"))
+    client = _sdk(SdkConfig(skip_translation=True))
+
+    assert client._load_glossary(match) == ()
+    assert client._load_glossary(None) == ()
+    assert client._load_ocr_terms(None) == ()
+
+
+def test_save_series_and_glossary_terms(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored: list[tuple[object, ...]] = []
+    terms: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        sdk_module, "store_series", lambda *args: stored.append(args) or Series(5, str(args[0]))
+    )
+    monkeypatch.setattr(sdk_module, "list_series", lambda: [ONE_PIECE])
+    monkeypatch.setattr(sdk_module, "save_glossary_term", lambda *args: terms.append(args))
+    client = _sdk()
+
+    client.save_series("One Piece", ["ワンピース"])
+    client.save_glossary_term(
+        "one piece", Language.JAPANESE, "エルバフ", {Language.SPANISH: "Elbaf"}
+    )
+    client.save_glossary_term(
+        "Kaiju No. 8",
+        Language.JAPANESE,
+        "怪獣",
+        {Language.SPANISH: "Kaiju"},
+        GlossaryTermKind.OTHER,
+    )
+
+    assert stored == [("One Piece", ["ワンピース"]), ("Kaiju No. 8",)]
+    assert terms == [
+        (1, "jpn", "エルバフ", {"spa": "Elbaf"}, GlossaryTermKind.OTHER),
+        (5, "jpn", "怪獣", {"spa": "Kaiju"}, GlossaryTermKind.OTHER),
+    ]

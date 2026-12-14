@@ -122,3 +122,10 @@ DETECTED_BOX_SETTINGS = {
     "lettering_ratio": DETECTED_LETTERING_MINIMUM_RATIO,
     "skipped_line_margin": DETECTED_SKIPPED_LINE_MARGIN_RATIO,
 }
+
+# Series glossary names offered to the vision model as spelling hints.
+LLM_OCR_GLOSSARY_MAX_TERMS = 60
+LLM_OCR_GLOSSARY_PROMPT = (
+    "\nNames from this series that may appear, for spelling only. Transcribe "
+    "what the image shows; never add a name that is not printed: {terms}"
+)

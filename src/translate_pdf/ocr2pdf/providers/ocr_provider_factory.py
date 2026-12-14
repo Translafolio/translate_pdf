@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from ..model.llm_ocr_config import LlmOcrConfig
 from ..model.ocr_provider_type import OcrProviderType
 from .llm_ocr.llm_ocr_provider import LlmOcrProvider
@@ -13,12 +15,14 @@ class OcrProviderFactory:
     def create(
         provider_type: OcrProviderType | str,
         llm_ocr_config: LlmOcrConfig | None = None,
+        glossary_terms: Sequence[str] = (),
     ) -> OcrProvider:
+        """Create a provider; only LLM OCR uses glossary terms, as spelling hints."""
         match provider_type:
             case OcrProviderType.LLM_OCR:
                 if llm_ocr_config is None:
                     raise ValueError("llm_ocr requires an LlmOcrConfig")
-                return LlmOcrProvider(llm_ocr_config)
+                return LlmOcrProvider(llm_ocr_config, glossary_terms)
             case OcrProviderType.PYMUPDF:
                 return PyMuPDFProvider()
             case OcrProviderType.PYMUPDF4LLM:

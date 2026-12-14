@@ -12,6 +12,8 @@ from ....shared.image.utils.llm_image import (
 from ....shared.litellm.utils.completion import complete
 from ...model.constant import (
     LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_GLOSSARY_MAX_TERMS,
+    LLM_OCR_GLOSSARY_PROMPT,
     LLM_OCR_MAX_RESPONSE_ATTEMPTS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
@@ -35,10 +37,26 @@ logger = logging.getLogger(__name__)
 
 
 class LlmOcrProvider(OcrProvider):
-    """Read pages serially, with fresh messages and one image per request."""
+    """Read pages serially, with fresh messages and one image per request.
 
-    def __init__(self, config: LlmOcrConfig) -> None:
+    ``glossary_terms`` are series names offered to the model as spelling hints.
+    """
+
+    def __init__(
+        self,
+        config: LlmOcrConfig,
+        glossary_terms: Sequence[str] = (),
+    ) -> None:
         self._config = config
+        terms = tuple(dict.fromkeys(term.strip() for term in glossary_terms if term.strip()))
+        self._glossary_terms = terms[:LLM_OCR_GLOSSARY_MAX_TERMS]
+        self._glossary_hint = (
+            LLM_OCR_GLOSSARY_PROMPT.format(
+                terms=", ".join(terms[:LLM_OCR_GLOSSARY_MAX_TERMS])
+            )
+            if terms
+            else ""
+        )
 
     @property
     def name(self) -> str:
@@ -284,7 +302,7 @@ class LlmOcrProvider(OcrProvider):
                     "content": [
                         {
                             "type": "text",
-                            "text": request_prompt + correction,
+                            "text": request_prompt + self._glossary_hint + correction,
                         },
                         llm_image_part(image_url, self._config.model),
                     ],

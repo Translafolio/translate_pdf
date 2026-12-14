@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from time import perf_counter
 from typing import NoReturn
@@ -24,6 +25,13 @@ from ..shared.database.utils.translation_repository import (
     hash_translation_source,
     save_translation,
 )
+from ..shared.glossary.model.glossary_term import GlossaryTerm
+from ..shared.glossary.utils.glossary_prompt import (
+    build_glossary_prompt,
+    glossary_prompt_version,
+)
+from ..shared.glossary.utils.term_matching import select_page_terms
+from ..shared.language.utils.language_tag import normalize_source_language
 from ..shared.litellm.utils.payload import compact_json
 from ..shared.litellm.utils.token_usage import TokenUsageCollector, track_token_usage
 from .model.constant import (
@@ -69,12 +77,13 @@ def _translate_page(
     source_language: str,
     target_language: str,
     provider: TranslationProvider,
+    glossary_terms: Sequence[GlossaryTerm] = (),
 ) -> TranslatedPageMetadata:
     if source_language == target_language:
         return _build_translated_page(page, {}, {})
     prompt = TRANSLATION_PROMPT.format(
         source_language=source_language, target_language=target_language
-    )
+    ) + build_glossary_prompt(glossary_terms)
     batches = batch_page_spans(
         page,
         prompt,
@@ -482,7 +491,13 @@ def run_translate_step(
     write_artifacts: bool = True,
     run_path: Path | None = None,
     skip_translation: bool = False,
+    glossary: Sequence[GlossaryTerm] = (),
 ) -> TranslationMetadata:
+    """Translate a run's OCR pages and persist each page's translation.
+
+    ``glossary`` holds the series terms for this source and target language;
+    each page's prompt includes only the terms found on that page.
+    """
     with track_token_usage() as token_usage:
         return _run_translate_step(
             run_id,
@@ -498,6 +513,7 @@ def run_translate_step(
             run_path=run_path,
             token_usage=token_usage,
             skip_translation=skip_translation,
+            glossary=glossary,
         )
 
 
@@ -516,6 +532,7 @@ def _run_translate_step(
     run_path: Path | None,
     token_usage: TokenUsageCollector,
     skip_translation: bool = False,
+    glossary: Sequence[GlossaryTerm] = (),
 ) -> TranslationMetadata:
     translation_provider = provider or TranslationProviderFactory.create(
         TranslationProviderType.LITELLM,
@@ -545,7 +562,8 @@ def _run_translate_step(
     logger.info(
         "Translation started provider: %s model: %s source_language: %s "
         "target_language: %s "
-        "pages: %s context_window_tokens: %s max_output_tokens: %s no_cache: %s",
+        "pages: %s context_window_tokens: %s max_output_tokens: %s no_cache: %s "
+        "glossary_terms: %s",
         translation_provider.name,
         translation_provider.model,
         source_language,
@@ -554,6 +572,7 @@ def _run_translate_step(
         translation_provider.context_window_tokens,
         translation_provider.max_output_tokens,
         no_cache,
+        len(glossary),
     )
     cached_pages = 0
     translated_pages = 0
@@ -572,6 +591,7 @@ def _run_translate_step(
             translation_provider,
             no_cache,
             skip_translation=skip_translation,
+            glossary=glossary,
         )
 
         result = write_translation_metadata(
@@ -658,13 +678,7 @@ def _normalize_translation_languages(
 ) -> tuple[str, str, int]:
     normalized_target_language = target_language.strip().casefold()
     language_id = get_target_language_id(normalized_target_language)
-    normalized_source_language = source_language.strip().casefold()
-    if (
-        not normalized_source_language
-        or len(normalized_source_language) > 35
-        or not normalized_source_language.isascii()
-    ):
-        raise ValueError("Source language must be an ASCII language tag")
+    normalized_source_language = normalize_source_language(source_language)
     return normalized_source_language, normalized_target_language, language_id
 
 
@@ -678,6 +692,7 @@ def _translate_run_pages(
     no_cache: bool,
     *,
     skip_translation: bool = False,
+    glossary: Sequence[GlossaryTerm] = (),
 ) -> tuple[list[TranslatedPageMetadata], int, int]:
     pages: list[TranslatedPageMetadata] = []
     cached_pages = 0
@@ -698,6 +713,7 @@ def _translate_run_pages(
             no_cache,
             progress=len(pages) + 1,
             total_pages=len(source_pages),
+            glossary=glossary,
         )
         pages.append(translated_page)
         if was_cached:
@@ -718,9 +734,16 @@ def _translate_run_page(
     *,
     progress: int,
     total_pages: int,
+    glossary: Sequence[GlossaryTerm] = (),
 ) -> tuple[TranslatedPageMetadata, bool]:
     page_started_at = perf_counter()
-    logger.info("Translation page started page: %s spans: %s", page.page, len(page.text))
+    page_terms = select_page_terms(glossary, (span.text for span in page.text))
+    logger.info(
+        "Translation page started page: %s spans: %s glossary_terms: %s",
+        page.page,
+        len(page.text),
+        len(page_terms),
+    )
     key = TranslationKey(
         page_id=source_page.id,
         language_id=language_id,
@@ -728,7 +751,7 @@ def _translate_run_page(
         source_sha256=hash_translation_source(page),
         provider_sha256=provider.cache_identity,
         llm_model=provider.model,
-        prompt_version=TRANSLATION_PROMPT_VERSION,
+        prompt_version=glossary_prompt_version(TRANSLATION_PROMPT_VERSION, page_terms),
     )
     cached_translation = None if no_cache else get_completed_translation(key)
     if cached_translation is not None:
@@ -743,7 +766,7 @@ def _translate_run_page(
             return cached_page, True
 
     translated_page = _translate_and_save_page(
-        key, page, source_language, target_language, provider
+        key, page, source_language, target_language, provider, page_terms
     )
     logger.info(
         "Translation page completed page: %s elapsed_seconds: %.3f progress: %s/%s",
@@ -761,11 +784,12 @@ def _translate_and_save_page(
     source_language: str,
     target_language: str,
     provider: TranslationProvider,
+    glossary_terms: Sequence[GlossaryTerm] = (),
 ) -> TranslatedPageMetadata:
     begin_translation(key)
     try:
         translated_page = _translate_page(
-            page, source_language, target_language, provider
+            page, source_language, target_language, provider, glossary_terms
         )
         save_translation(key, translated_page)
     except Exception as error:
