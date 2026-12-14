@@ -46,6 +46,7 @@ from translate_pdf.shared.pdf.model.constant import (
     MAX_PDF_SIZE_MIB,
 )
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.page_selection import select_pdf_pages
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.utils.series_match import find_series_by_name
@@ -127,6 +128,11 @@ class TranslationSDK:
             workspace = Path(temporary_directory)
             input_path = self._prepare_input(source_pdf, workspace, file_name)
             validate_pdf(input_path)
+            if self._config.pages is not None:
+                input_path = select_pdf_pages(
+                    input_path, self._config.pages, workspace / "selected"
+                )
+                validate_pdf(input_path)
             run_path = artifact_directory or workspace / "run"
             run_path.mkdir(parents=True, exist_ok=True)
             output_directory = workspace / "output"
@@ -151,6 +157,7 @@ class TranslationSDK:
                 cache_settings = build_final_pdf_cache_settings(
                     input_path,
                     self._config,
+                    self._config.pages,
                 )
                 if glossary or ocr_terms:
                     # Added only when set, so documents without one keep their keys.
@@ -390,6 +397,7 @@ def _sdk_config_summary(
             "name": document_name,
             "sourceLanguage": config.source_language or config.ocr.ocr_language.value,
             "targetLanguage": config.target_language,
+            "pages": None if config.pages is None else sorted(set(config.pages)),
         },
         "series": None
         if series_match is None

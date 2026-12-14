@@ -50,6 +50,14 @@ def test_final_pdf_cache_key_settings_and_public_projection(
         {"name": font_file.name, "sha256": hashlib.sha256(font_file.read_bytes()).hexdigest()}
     ]
     assert final_pdf_cache.build_final_pdf_cache_key(source_pdf, config)
+    assert "pages" not in settings
+    page_settings = final_pdf_cache.build_final_pdf_cache_settings(
+        source_pdf, config, (3, 1, 3)
+    )
+    assert page_settings["pages"] == [1, 3]
+    assert final_pdf_cache.build_final_pdf_cache_key(
+        source_pdf, config, (1,)
+    ) != final_pdf_cache.build_final_pdf_cache_key(source_pdf, config)
     missing_font_config = AppConfig(
         text2pdf=config.text2pdf.__class__(font_family=str(tmp_path / "missing.ttf")),
         ocr=config.ocr,

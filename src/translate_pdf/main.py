@@ -62,6 +62,8 @@ DOCUMENTS: list[str] = [
 # Series of the documents, such as "One Piece", which selects its glossary.
 # None guesses it from each PDF's title or file name; a weak guess uses no glossary.
 SERIES: str | None = None
+# 1-based PDF pages to translate, such as (6, 14, 16); None translates every page.
+PAGES: tuple[int, ...] | None = None
 
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
@@ -206,6 +208,7 @@ def _translate_document(
         final_cache_key = build_final_pdf_cache_key(
             file_context.input_file_path,
             sdk_config,
+            PAGES,
         )
     except PdfValidationError as error:
         write_failed_run_metadata(run_path, app_config_summary, [str(error)])
@@ -296,6 +299,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
         no_cache=NO_CACHE,
         skip_translation=SKIP_TRANSLATION,
         series=SERIES,
+        pages=PAGES,
     )
 
 
@@ -309,6 +313,7 @@ def _summarize_sdk_config(
             "sourceLanguage": config.source_language,
             "targetLanguage": config.target_language,
             "series": config.series,
+            "pages": None if config.pages is None else sorted(set(config.pages)),
         },
         "paths": {
             "input": INPUT_DIRECTORY.as_posix(),

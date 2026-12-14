@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Sequence
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -74,17 +75,24 @@ class FinalPdfConfig(Protocol):
     def skip_translation(self) -> bool: ...
 
 
-def build_final_pdf_cache_key(source_pdf: Path, config: FinalPdfConfig) -> str:
+def build_final_pdf_cache_key(
+    source_pdf: Path,
+    config: FinalPdfConfig,
+    pages: Sequence[int] | None = None,
+) -> str:
     """Fingerprint every output dependency, without credentials or run locations."""
     validate_pdf(source_pdf)
     return hash_final_pdf_cache_settings(
-        build_final_pdf_cache_settings(source_pdf, config)
+        build_final_pdf_cache_settings(source_pdf, config, pages)
     )
 
 
 def build_final_pdf_cache_settings(
-    source_pdf: Path, config: FinalPdfConfig
+    source_pdf: Path,
+    config: FinalPdfConfig,
+    pages: Sequence[int] | None = None,
 ) -> dict[str, object]:
+    """Return the cache settings; ``pages`` marks a translation of some pages."""
     font_paths = {
         asset.path.resolve()
         for asset in load_font_assets(config.text2pdf.fonts_directory)
@@ -125,6 +133,9 @@ def build_final_pdf_cache_settings(
     if config.skip_translation:
         # Added only when set, so translated documents keep their existing keys.
         settings["skip_translation"] = True
+    if pages is not None:
+        # Added only when set, so whole-document translations keep their keys.
+        settings["pages"] = sorted(set(pages))
     settings["image_processing"] = dict(LLM_IMAGE_SETTINGS)
     settings["ocr_page_bands"] = dict(LLM_OCR_BAND_SETTINGS)
     settings["ocr_reread"] = {

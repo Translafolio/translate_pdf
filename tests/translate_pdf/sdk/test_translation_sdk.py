@@ -316,3 +316,30 @@ def test_save_series_and_glossary_terms(monkeypatch: pytest.MonkeyPatch) -> None
         (1, "jpn", "エルバフ", {"spa": "Elbaf"}, GlossaryTermKind.OTHER),
         (5, "jpn", "怪獣", {"spa": "Kaiju"}, GlossaryTermKind.OTHER),
     ]
+
+
+def test_translate_selects_the_configured_pages(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    selected: list[tuple[int, ...]] = []
+    cache_pages: list[object] = []
+    original_select = sdk_module.select_pdf_pages
+
+    def select(source: Path, pages: tuple[int, ...], destination: Path) -> Path:
+        selected.append(pages)
+        return original_select(source, pages, destination)
+
+    monkeypatch.setattr(sdk_module, "select_pdf_pages", select)
+    monkeypatch.setattr(
+        sdk_module,
+        "build_final_pdf_cache_settings",
+        lambda *args: cache_pages.append(args[2]) or {},
+    )
+    _patch_render(monkeypatch, pdf_content)
+    client = _sdk(SdkConfig(no_cache=True, pages=(1,)))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr())
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    assert client.translate(pdf_content).content == pdf_content
+    assert selected == [(1,)]
+    assert cache_pages == [(1,)]
