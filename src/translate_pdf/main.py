@@ -72,7 +72,7 @@ WRITE_ARTIFACTS = True
 DEBUG_MODE = True
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
-OCR_PROVIDER = OcrProviderType.LLM_OCR
+OCR_PROVIDER = OcrProviderType.RAPIDOCR
 OCR_MODEL = LlmModel.OLLAMA_GEMMA3_12B
 OCR_DPI = OCRDpi.MEDIUM
 OCR_MAX_WORKERS = 1
@@ -82,7 +82,7 @@ TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
 TRANSLATION_MODEL = LlmModel.OLLAMA_GEMMA3_4B
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.OLLAMA_GEMMA4_12B
+LETTERING_MODEL = LlmModel.OLLAMA_GEMMA3_12B
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 

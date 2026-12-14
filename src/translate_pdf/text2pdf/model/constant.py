@@ -3,7 +3,7 @@ from ...ocr2pdf.model.text_region_kind import TextRegionKind
 TEXT2PDF_FEATURE_NAME = "text2pdf"
 TEXT2PDF_FILE_SUFFIX = "_TEXT2PDF.pdf"
 TEXT2PDF_STEP_FILE_NAME = "text2pdf.json"
-FINAL_PDF_CACHE_VERSION = 22
+FINAL_PDF_CACHE_VERSION = 24
 PAGE_LAYOUT_CACHE_VERSION = 1
 SCAN_SAMPLE_SCALE = 2
 SCAN_MAX_PIXELS = 4_000_000
@@ -101,6 +101,11 @@ BUBBLE_ERASE_MARGIN = 1.5
 # of the text's longer side, and at least the minimum, in points.
 STRAY_PLACEMENT_MARGIN_RATIO = 1.0
 STRAY_PLACEMENT_MINIMUM_MARGIN = 24.0
+# OCR providers whose boxes are measured on the page rather than estimated.
+MEASURED_OCR_PROVIDERS = ("rapidocr", "rapidtess")
+# Narrow columns are widened to this share of their height for horizontal text.
+MEASURED_COLUMN_MINIMUM_ASPECT = 0.9
+MEASURED_FONT_STYLE = "Regular"
 PDF_POINTS_PER_REM = 12.0
 ARTWORK_LETTERING_KINDS = frozenset(
     {TextRegionKind.SOUND_EFFECT, TextRegionKind.LOGO}

@@ -36,6 +36,7 @@ from .lettering_story import (
 )
 from .lettering_style import apply_lettering_emphasis
 from .llm_layout import evaluate_page_layout
+from .measured_layout import build_measured_layout
 from .native_glyph_erasure import cover_native_glyphs
 from .native_label_bounds import align_native_label_erasure
 from .native_source_bounds import align_native_source_bounds
@@ -61,6 +62,7 @@ def render_visual_page(
     llm_config: LlmConfig,
     *,
     layout_cache_enabled: bool = True,
+    measured_boxes: bool = False,
 ) -> dict[str, object]:
     # Image coordinates and placement coordinates must use the same orientation.
     original_rotation = page.rotation
@@ -78,6 +80,7 @@ def render_visual_page(
         llm_config,
         original_rotation=original_rotation,
         layout_cache_enabled=layout_cache_enabled,
+        measured_boxes=measured_boxes,
     )
     if not placements:
         return {"placements": [], "requested_placements": [], "fallbacks": []}
@@ -87,6 +90,7 @@ def render_visual_page(
         placements = anchor_stray_placements(placements, ocr_page)
     if (
         not original_rotation
+        and not measured_boxes
         and layout_source in {"visual", "ocr_boxes"}
         and is_scanned_page(page)
     ):
@@ -290,6 +294,7 @@ def _select_page_layout(
     *,
     original_rotation: int,
     layout_cache_enabled: bool,
+    measured_boxes: bool = False,
 ) -> tuple[list[LayoutPlacement], str, str | None]:
     native_placements = (
         None
@@ -300,6 +305,13 @@ def _select_page_layout(
     )
     if native_placements is not None:
         return native_placements, "native_text", None
+
+    if measured_boxes and is_scanned_page(page):
+        return (
+            build_measured_layout(page, ocr_page, translated_page, fonts, config),
+            "ocr_boxes",
+            None,
+        )
 
     try:
         placements = evaluate_page_layout(
