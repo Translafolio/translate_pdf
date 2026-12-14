@@ -63,6 +63,9 @@ class FinalPdfConfig(Protocol):
     @property
     def target_language(self) -> str: ...
 
+    @property
+    def skip_translation(self) -> bool: ...
+
 
 def build_final_pdf_cache_key(source_pdf: Path, config: FinalPdfConfig) -> str:
     """Fingerprint every output dependency, without credentials or run locations."""
@@ -112,6 +115,9 @@ def build_final_pdf_cache_settings(
             LAYOUT_PROMPT,
         ],
     }
+    if config.skip_translation:
+        # Added only when set, so translated documents keep their existing keys.
+        settings["skip_translation"] = True
     settings["image_processing"] = dict(LLM_IMAGE_SETTINGS)
     settings["ocr_page_bands"] = dict(LLM_OCR_BAND_SETTINGS)
     return settings

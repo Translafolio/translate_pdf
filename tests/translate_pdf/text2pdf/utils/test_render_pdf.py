@@ -1012,3 +1012,32 @@ def test_render_translated_pdf_trusts_only_boxes_measured_by_ocr(
     )
 
     assert received == [measured]
+
+
+@pytest.mark.parametrize(("redraw_unchanged", "redrawn"), [(False, False), (True, True)])
+def test_render_translated_pdf_redraws_unchanged_text_only_when_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    redraw_unchanged: bool,
+    redrawn: bool,
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=200, height=100)
+        document.save(source_pdf)
+    received: list[str] = []
+    monkeypatch.setattr(
+        render_pdf,
+        "render_visual_page",
+        lambda *args, **kwargs: received.append("redrawn") or {},
+    )
+
+    render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "result.pdf",
+        _ocr_run(PageMetadata(1, [_metadata("same")])),
+        _translation_run(TranslatedPageMetadata(1, [_translated("same", "same")])),
+        Text2PdfConfig(redraw_unchanged=redraw_unchanged),
+    )
+
+    assert bool(received) is redrawn

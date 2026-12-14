@@ -28,6 +28,8 @@ class SdkConfig:
         source_language: Optional source language; defaults to the OCR language.
         target_language: Destination language.
         no_cache: Whether reusable OCR, translation, and PDF entries are bypassed.
+        skip_translation: Whether to place the OCR text back untranslated, which
+            is useful for checking text placement without a translation model.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR
@@ -40,6 +42,7 @@ class SdkConfig:
     source_language: Language | None = None
     target_language: Language = DEFAULT_TARGET_LANGUAGE
     no_cache: bool = False
+    skip_translation: bool = False
 
     def __post_init__(self) -> None:
         """Validate settings and reject values with incompatible types."""
@@ -61,3 +64,5 @@ class SdkConfig:
             raise TypeError("target_language must be a Language")
         if not isinstance(self.no_cache, bool):
             raise TypeError("no_cache must be a boolean")
+        if not isinstance(self.skip_translation, bool):
+            raise TypeError("skip_translation must be a boolean")

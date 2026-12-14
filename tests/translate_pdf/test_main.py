@@ -87,6 +87,8 @@ def _patch_application_run(
     calls: list[str] = []
     run_path = tmp_path / "run"
     run_path.mkdir()
+    # Keep these runs independent of the documents selected for local use.
+    monkeypatch.setattr(application, "DOCUMENTS", ["input"])
     monkeypatch.setattr(application, "generate_run_path", lambda _: run_path)
     monkeypatch.setattr(application, "configure_logging", lambda *args: None)
     monkeypatch.setattr(
@@ -95,7 +97,7 @@ def _patch_application_run(
         lambda *args, **kwargs: SimpleNamespace(input_file_path=tmp_path / "input.pdf"),
     )
     monkeypatch.setattr(application, "_build_sdk_config", lambda key: object())
-    monkeypatch.setattr(application, "_summarize_sdk_config", lambda config: {})
+    monkeypatch.setattr(application, "_summarize_sdk_config", lambda *args: {})
     monkeypatch.setattr(application, "write_initial_run_metadata", lambda *args: None)
     monkeypatch.setattr(application, "write_failed_run_metadata", lambda *args: calls.append("failed"))
     monkeypatch.setattr(application, "write_cached_run_metadata", lambda *args: calls.append("cached"))
@@ -182,6 +184,21 @@ def test_run_application_handles_translation_errors(
     assert calls == []
 
 
+def test_run_application_rejects_an_empty_document_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(application, "DOCUMENTS", [])
+    monkeypatch.setattr(
+        application,
+        "_build_sdk_config",
+        lambda key: pytest.fail("nothing to configure without documents"),
+    )
+
+    assert application._run_application(
+        DatabaseConfig("host", 5432, "db", "user", "secret"), None
+    ) == 1
+
+
 def test_run_application_handles_export_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -214,9 +231,9 @@ def test_database_connection_failure_reasons(
 
 def test_sdk_config_builder_and_public_summary() -> None:
     config = application._build_sdk_config("secret")
-    summary = application._summarize_sdk_config(config)
+    summary = application._summarize_sdk_config(config, "report")
 
-    assert summary["document"]["name"] == application.DOCUMENT_NAME
+    assert summary["document"]["name"] == "report"
     assert "secret" not in str(summary)
     assert application._build_sdk_config("").translation.api_key is None
 

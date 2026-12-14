@@ -492,6 +492,29 @@ def test_run_translate_step_reuses_complete_cached_translation(
     assert calls["reports"][-1][0][5:7] == (1, 0)
 
 
+def test_run_translate_step_can_skip_translation_without_touching_stored_translations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _page("one")
+    calls = _patch_run(monkeypatch, tmp_path, page=page, source=_source())
+    monkeypatch.setattr(
+        translate_module,
+        "get_completed_translation",
+        lambda _: pytest.fail("stored translations must not be read"),
+    )
+    provider = FakeProvider()
+
+    result = translate_module.run_translate_step(
+        5, "en", "es", provider=provider, skip_translation=True
+    )
+
+    assert not provider.calls
+    assert not calls["begun"]
+    assert not calls["saved"]
+    assert [span.translation.translation for span in result.data[0].text] == ["one"]
+    assert (result.cached_pages, result.translated_pages) == (0, 0)
+
+
 @pytest.mark.parametrize(
     ("page_sources", "success", "low_confidence_pages", "expected_error"),
     [

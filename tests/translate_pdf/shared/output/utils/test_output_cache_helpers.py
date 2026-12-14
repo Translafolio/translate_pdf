@@ -77,6 +77,25 @@ def test_final_pdf_cache_key_settings_and_public_projection(
         final_pdf_cache.build_final_pdf_cache_settings(source_pdf, config)
 
 
+def test_final_pdf_cache_key_separates_untranslated_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    source_pdf = tmp_path / "input.pdf"
+    source_pdf.write_bytes(pdf_content)
+    monkeypatch.setattr(final_pdf_cache, "load_font_assets", lambda directory: ())
+
+    translated = final_pdf_cache.build_final_pdf_cache_settings(source_pdf, AppConfig())
+    skipped = final_pdf_cache.build_final_pdf_cache_settings(
+        source_pdf, AppConfig(skip_translation=True)
+    )
+
+    assert "skip_translation" not in translated
+    assert skipped == {**translated, "skip_translation": True}
+    assert final_pdf_cache.hash_final_pdf_cache_settings(
+        skipped
+    ) != final_pdf_cache.hash_final_pdf_cache_settings(translated)
+
+
 def test_database_backed_final_pdf_cache_hit_miss_and_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

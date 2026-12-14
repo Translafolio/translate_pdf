@@ -26,6 +26,7 @@ from translate_pdf.translate.model.translation_provider_type import (
         ("source_language", " ", "source_language"),
         ("target_language", "", "target_language"),
         ("no_cache", 1, "no_cache"),
+        ("skip_translation", 1, "skip_translation"),
     ],
 )
 def test_sdk_config_rejects_invalid_values(field: str, bad_value: object, message: str) -> None:
@@ -38,6 +39,7 @@ def test_sdk_config_rejects_invalid_values(field: str, bad_value: object, messag
         "source_language": None,
         "target_language": Language.ENGLISH,
         "no_cache": False,
+        "skip_translation": False,
     }
     values[field] = bad_value
     config_values = cast(dict[str, object], values)

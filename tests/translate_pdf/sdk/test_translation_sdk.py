@@ -12,6 +12,7 @@ from translate_pdf.shared.config.database import DatabaseConfig
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
+from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.translate.model.metadata import TranslationMetadata
 
 
@@ -131,3 +132,45 @@ def test_ocr_and_translation_helpers(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setattr(sdk_module, "run_ocr2pdf_step", lambda *args, **kwargs: _ocr(False))
     with pytest.raises(RuntimeError, match="OCR step failed"):
         client._run_ocr(context, tmp_path, {}, False)
+
+
+@pytest.mark.parametrize("skip_translation", [False, True])
+def test_translate_redraws_unchanged_text_only_when_translation_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes, skip_translation: bool
+) -> None:
+    client = _sdk(SdkConfig(no_cache=True, skip_translation=skip_translation))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr())
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "save_cached_pdf", lambda *args: None)
+    received: list[bool] = []
+
+    def render(*args: object, **kwargs: object) -> None:
+        received.append(cast(Text2PdfConfig, args[1]).redraw_unchanged)
+        callback = cast(Callable[[RenderedPdf], None], kwargs["on_rendered_pdf"])
+        callback(RenderedPdf(pdf_content, 1))
+
+    monkeypatch.setattr(sdk_module, "run_text2pdf_step", render)
+
+    client.translate(pdf_content)
+
+    assert received == [skip_translation]
+
+
+@pytest.mark.parametrize("skip_translation", [False, True])
+def test_run_translation_passes_the_skip_setting_to_the_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, skip_translation: bool
+) -> None:
+    client = _sdk(SdkConfig(skip_translation=skip_translation))
+    received: list[object] = []
+    monkeypatch.setattr(sdk_module.TranslationProviderFactory, "create", lambda *args: "translator")
+    monkeypatch.setattr(
+        sdk_module,
+        "run_translate_step",
+        lambda *args, **kwargs: received.append(kwargs["skip_translation"]) or _translation(),
+    )
+
+    client._run_translation(_ocr(), tmp_path, False)
+
+    assert received == [skip_translation]

@@ -481,6 +481,7 @@ def run_translate_step(
     no_cache: bool = False,
     write_artifacts: bool = True,
     run_path: Path | None = None,
+    skip_translation: bool = False,
 ) -> TranslationMetadata:
     with track_token_usage() as token_usage:
         return _run_translate_step(
@@ -496,6 +497,7 @@ def run_translate_step(
             write_artifacts=write_artifacts,
             run_path=run_path,
             token_usage=token_usage,
+            skip_translation=skip_translation,
         )
 
 
@@ -513,6 +515,7 @@ def _run_translate_step(
     write_artifacts: bool,
     run_path: Path | None,
     token_usage: TokenUsageCollector,
+    skip_translation: bool = False,
 ) -> TranslationMetadata:
     translation_provider = provider or TranslationProviderFactory.create(
         TranslationProviderType.LITELLM,
@@ -568,6 +571,7 @@ def _run_translate_step(
             normalized_target_language,
             translation_provider,
             no_cache,
+            skip_translation=skip_translation,
         )
 
         result = write_translation_metadata(
@@ -672,11 +676,18 @@ def _translate_run_pages(
     target_language: str,
     provider: TranslationProvider,
     no_cache: bool,
+    *,
+    skip_translation: bool = False,
 ) -> tuple[list[TranslatedPageMetadata], int, int]:
     pages: list[TranslatedPageMetadata] = []
     cached_pages = 0
     translated_pages = 0
     for page in source_pages:
+        if skip_translation:
+            # The translation table is neither read nor written for skipped pages.
+            logger.info("Translation skipped page: %s", page.page)
+            pages.append(_build_translated_page(page, {}, {}))
+            continue
         translated_page, was_cached = _translate_run_page(
             page,
             page_sources[page.page],

@@ -264,7 +264,8 @@ def _can_preserve_page(
     config: Text2PdfConfig,
 ) -> bool:
     return (
-        config.font_family is None
+        not config.redraw_unchanged
+        and config.font_family is None
         and config.font_size is None
         and config.preserve_style
         and all(

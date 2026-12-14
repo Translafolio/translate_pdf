@@ -1,5 +1,6 @@
 """Synchronous translation entry point for SDK consumers."""
 
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -152,9 +153,13 @@ class TranslationSDK:
                     )
                     rendered_pdf = rendered
 
+                text2pdf_config = self._config.text2pdf
+                if self._config.skip_translation:
+                    # Unchanged pages are normally preserved; draw them to show placement.
+                    text2pdf_config = replace(text2pdf_config, redraw_unchanged=True)
                 run_text2pdf_step(
                     ocr_result.run_id,
-                    self._config.text2pdf,
+                    text2pdf_config,
                     self._config.translation,
                     layout_config=self._config.ocr.llm_ocr,
                     on_rendered_pdf=persist_pdf,
@@ -239,6 +244,7 @@ class TranslationSDK:
             no_cache=self._config.no_cache,
             write_artifacts=write_artifacts,
             run_path=run_path,
+            skip_translation=self._config.skip_translation,
         )
 
 
@@ -267,6 +273,7 @@ def _sdk_config_summary(
             "llm": config.ocr.llm_ocr.public_settings,
         },
         "translation": {
+            "skipped": config.skip_translation,
             "provider": config.translation_provider.value,
             **config.translation.public_settings,
         },
