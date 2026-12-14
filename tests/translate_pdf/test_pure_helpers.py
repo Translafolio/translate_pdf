@@ -63,6 +63,7 @@ def test_configuration_models_validate_options_and_derive_settings() -> None:
         ({"font_selection": object()}, TypeError),
         ({"preserve_style": 1}, TypeError),
         ({"translate_artwork_lettering": 1}, TypeError),
+        ({"debug_mode": 1}, TypeError),
         ({"background_color": "black"}, ValueError),
         ({"text_color": "#12345g"}, ValueError),
         ({"background_opacity": True}, ValueError),

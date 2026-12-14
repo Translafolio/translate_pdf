@@ -3,7 +3,7 @@ from ...ocr2pdf.model.text_region_kind import TextRegionKind
 TEXT2PDF_FEATURE_NAME = "text2pdf"
 TEXT2PDF_FILE_SUFFIX = "_TEXT2PDF.pdf"
 TEXT2PDF_STEP_FILE_NAME = "text2pdf.json"
-FINAL_PDF_CACHE_VERSION = 21
+FINAL_PDF_CACHE_VERSION = 22
 PAGE_LAYOUT_CACHE_VERSION = 1
 SCAN_SAMPLE_SCALE = 2
 SCAN_MAX_PIXELS = 4_000_000
@@ -17,6 +17,26 @@ NATIVE_TEXT_LINE_PITCH_TOLERANCE = 0.2
 NATIVE_TEXT_MINIMUM_LINE_PITCH_RATIO = 1.2
 NATIVE_TEXT_ERASURE_PADDING = 1.0
 FINAL_PDF_CACHE_DIRECTORY = "text2pdf_cache"
+# Debug overlay: RGB outline color of each region kind. None marks spans from
+# providers that do not classify regions.
+DEBUG_REGION_COLORS: dict[TextRegionKind | None, tuple[float, float, float]] = {
+    TextRegionKind.DIALOGUE: (0.0, 0.35, 1.0),
+    TextRegionKind.NARRATION: (0.0, 0.65, 0.2),
+    TextRegionKind.SOUND_EFFECT: (0.9, 0.05, 0.05),
+    TextRegionKind.SIGN: (1.0, 0.5, 0.0),
+    TextRegionKind.LOGO: (0.8, 0.0, 0.8),
+    TextRegionKind.WATERMARK: (0.0, 0.7, 0.75),
+    TextRegionKind.OTHER: (0.6, 0.4, 0.2),
+    None: (0.5, 0.5, 0.5),
+}
+DEBUG_UNCLASSIFIED_LABEL = "unclassified"
+DEBUG_OCR_STEP_LABEL = "ocr step"
+DEBUG_TEXT_STEP_LABEL = "text step"
+DEBUG_LEGEND_TITLE = "Box outline colors by text region kind"
+DEBUG_OUTLINE_WIDTH = 1.5
+DEBUG_LEGEND_MINIMUM_FONT_SIZE = 8.0
+DEBUG_LEGEND_FONT_SIZE_RATIO = 0.02
+DEBUG_LEGEND_ROW_RATIO = 1.6
 LAYOUT_IMAGE_DPI = 150
 LAYOUT_COORDINATE_SCALE = 1000.0
 LAYOUT_MAX_ATTEMPTS = 2

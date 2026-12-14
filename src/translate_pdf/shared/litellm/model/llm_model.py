@@ -19,9 +19,15 @@ class LlmModel(StrEnum):
     OLLAMA_GEMMA3_4B = "ollama_chat/gemma3:4b"
     OLLAMA_GEMMA3_12B = "ollama_chat/gemma3:12b"
     OLLAMA_GEMMA4_12B = "ollama_chat/gemma4:12b"
+    OLLAMA_QWEN3_5_4B = "ollama_chat/qwen3.5:4b"
     OLLAMA_QWEN3_VL_8B = "ollama_chat/qwen3-vl:8b"
     OLLAMA_QWEN3_VL_30B = "ollama_chat/qwen3-vl:30b"
     OLLAMA_QWEN2_5_VL_7B = "ollama_chat/qwen2.5vl:7b"
+    OLLAMA_QWEN4_35B_A3B_Q4 = "ollama_chat/qwen4:35b-a3b-q4_K_M"
+    # Community build, pruned and text-only: not usable for OCR or lettering.
+    OLLAMA_QWEN4_35B_A3B_IQ2_TEXT = (
+        "ollama_chat/hf.co/Privoid-ai/Qwen4-35B-A3B-12GB-VRAM-GGUF:IQ2_S"
+    )
     OLLAMA_TRANSLATEGEMMA_12B = "ollama_chat/translategemma:12b"
     DEEPSEEK_FLASH = "deepseek/deepseek-flash-latest"
     DEEPSEEK_PRO = "deepseek/deepseek-pro-latest"

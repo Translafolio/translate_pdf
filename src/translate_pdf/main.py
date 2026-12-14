@@ -56,7 +56,7 @@ from translate_pdf.text2pdf.utils.final_pdf_cache import (
 logger = logging.getLogger("translate_pdf.main")
 
 # Input document: INPUT_DIRECTORY / "<DOCUMENT_NAME>.pdf".
-DOCUMENT_NAME = "DOCUMENT_NAME"
+DOCUMENT_NAME = "DOCUMENT_NAME_page_001"
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 
@@ -68,19 +68,21 @@ TARGET_LANGUAGE = Language.ENGLISH
 # Reuse each stage independently using its own source and processing settings.
 NO_CACHE = False
 WRITE_ARTIFACTS = True
+# True adds an OCR step and a text step copy of each page, with outlined boxes.
+DEBUG_MODE = True
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+OCR_MODEL = LlmModel.OLLAMA_GEMMA3_12B
 OCR_DPI = OCRDpi.MEDIUM
-OCR_MAX_WORKERS = 8
+OCR_MAX_WORKERS = 1
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+TRANSLATION_MODEL = LlmModel.OLLAMA_GEMMA3_4B
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+LETTERING_MODEL = LlmModel.OLLAMA_GEMMA4_12B
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 
@@ -248,6 +250,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
         text2pdf=Text2PdfConfig(
             preserve_style=PRESERVE_STYLE,
             fonts_directory=FONTS_DIRECTORY,
+            debug_mode=DEBUG_MODE,
             llm=LlmConfig(model=LETTERING_MODEL, api_key=api_key),
         ),
         translation_provider=TRANSLATION_PROVIDER,

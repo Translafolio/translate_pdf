@@ -33,6 +33,7 @@ from ..model.text2pdf_config import Text2PdfConfig
 from ..model.text2pdf_error import Text2PdfError
 from ..model.text_line import TextLine
 from ..model.vertical_bounds import VerticalBounds
+from .debug_overlay import draw_debug_overlay
 from .error_details import describe_text2pdf_error
 from .font_assets import load_font_assets
 from .font_evaluator import evaluate_page_fonts, resolve_font_llm_config
@@ -91,6 +92,7 @@ def render_translated_pdf(
 
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
     current_page: int | None = None
+    page_plans: dict[int, dict[str, object]] = {}
     phase = "open source PDF"
     try:
         with pymupdf.open(source_pdf) as document:
@@ -113,12 +115,16 @@ def render_translated_pdf(
                     document_type,
                     layout_cache_enabled,
                 )
+                page_plans[page_number] = plan
                 if on_page_plan is not None:
                     phase = "persist page plan"
                 _persist_page_plan(
                     page_number, plan, on_page_plan, unchanged=unchanged
                 )
             current_page = None
+            if config.debug_mode:
+                phase = "draw debug overlay"
+                draw_debug_overlay(document, source_pdf, ocr_pages, page_plans)
             phase = "serialize PDF"
             result = RenderedPdf(
                 content=document.tobytes(garbage=4, deflate=True),

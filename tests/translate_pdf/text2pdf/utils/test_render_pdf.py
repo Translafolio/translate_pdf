@@ -945,3 +945,26 @@ def test_resolver_and_font_coverage_error_fallbacks(
     )
     document.close()
 
+
+@pytest.mark.parametrize(("debug_mode", "page_count"), [(False, 1), (True, 3)])
+def test_render_translated_pdf_adds_the_debug_overlay_only_when_enabled(
+    tmp_path: Path, debug_mode: bool, page_count: int
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    document = pymupdf.open()
+    document.new_page(width=200, height=100)
+    document.save(source_pdf)
+    document.close()
+
+    result = render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "result.pdf",
+        _ocr_run(PageMetadata(1, [_metadata("same")])),
+        _translation_run(TranslatedPageMetadata(1, [_translated("same", "same")])),
+        Text2PdfConfig(debug_mode=debug_mode),
+    )
+
+    assert result.page_count == page_count
+    with pymupdf.open(stream=result.content) as rendered:
+        assert bool(rendered[0].get_drawings()) is debug_mode
+        assert ("ocr step" in rendered[0].get_text()) is debug_mode
