@@ -116,11 +116,23 @@ DETECTED_TEXT_MINIMUM_COVERAGE = 0.6
 DETECTED_LETTERING_MINIMUM_RATIO = 0.6
 # Room past the model box, in lettering sizes, to cover a skipped punctuation line.
 DETECTED_SKIPPED_LINE_MARGIN_RATIO = 0.25
+# A measured line left outside every model box joins the region beside it when
+# its text is part of that region's reading. It may be at most this many
+# lettering sizes away and must share this much of its length with the region
+# across the reading direction. Ruby, thinner than DETECTED_LETTERING_MINIMUM_RATIO
+# of the region's lettering, never joins.
+DETECTED_ADJACENT_LINE_GAP_RATIO = 1.0
+DETECTED_ADJACENT_LINE_MINIMUM_OVERLAP = 0.5
+# Raise when the box rules change, so cached OCR boxes are measured again.
+DETECTED_BOX_RULES_VERSION = 2
 DETECTED_BOX_SETTINGS = {
     "line_overlap": DETECTED_LINE_MINIMUM_OVERLAP,
     "text_coverage": DETECTED_TEXT_MINIMUM_COVERAGE,
     "lettering_ratio": DETECTED_LETTERING_MINIMUM_RATIO,
     "skipped_line_margin": DETECTED_SKIPPED_LINE_MARGIN_RATIO,
+    "adjacent_line_gap": DETECTED_ADJACENT_LINE_GAP_RATIO,
+    "adjacent_line_overlap": DETECTED_ADJACENT_LINE_MINIMUM_OVERLAP,
+    "rules_version": DETECTED_BOX_RULES_VERSION,
 }
 
 # Series glossary names offered to the vision model as spelling hints.
