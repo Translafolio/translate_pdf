@@ -104,3 +104,21 @@ PARAGRAPH_PITCH_TOLERANCE_RATIO = 1.25
 PARAGRAPH_MINIMUM_WRAPPED_WORDS = 4
 PARAGRAPH_SENTENCE_ENDINGS = ".!?…:;"
 PARAGRAPH_CLOSING_MARKS = "\"'”’»)]"
+
+# A vision model reads text well but only estimates where it is, so its boxes
+# are replaced by the lines a text detector measures inside them.
+# Share of a measured line that must lie inside a model box to belong to it.
+DETECTED_LINE_MINIMUM_OVERLAP = 0.5
+# Share of a region's characters the measured lines must account for. With
+# fewer, a line was missed and the model box is kept.
+DETECTED_TEXT_MINIMUM_COVERAGE = 0.6
+# Lines thinner than this share of the thickest are ruby and do not set the size.
+DETECTED_LETTERING_MINIMUM_RATIO = 0.6
+# Room past the model box, in lettering sizes, to cover a skipped punctuation line.
+DETECTED_SKIPPED_LINE_MARGIN_RATIO = 0.25
+DETECTED_BOX_SETTINGS = {
+    "line_overlap": DETECTED_LINE_MINIMUM_OVERLAP,
+    "text_coverage": DETECTED_TEXT_MINIMUM_COVERAGE,
+    "lettering_ratio": DETECTED_LETTERING_MINIMUM_RATIO,
+    "skipped_line_margin": DETECTED_SKIPPED_LINE_MARGIN_RATIO,
+}

@@ -105,6 +105,7 @@ def render_visual_page(
         render_fonts,
         layout_source,
         original_rotation=original_rotation,
+        measured_boxes=measured_boxes,
     )
     fitted, preserved_placements, fallbacks = _fit_page_placements(
         page,
@@ -168,6 +169,7 @@ def _refine_page_layout(
     layout_source: str,
     *,
     original_rotation: int,
+    measured_boxes: bool = False,
 ) -> tuple[list[LayoutPlacement], str, dict[int, list[BoundingBox]]]:
     if layout_source == "visual" and not original_rotation:
         native = align_native_source_bounds(page, placements, ocr_page, config)
@@ -183,6 +185,7 @@ def _refine_page_layout(
             fonts,
             layout_source,
             original_rotation,
+            measured_boxes=measured_boxes,
         )
     placements = _align_page_erasure(
         page, placements, ocr_page, layout_source, original_rotation
@@ -200,6 +203,8 @@ def _refine_scan_layout(
     fonts: tuple[FontAsset, ...],
     layout_source: str,
     original_rotation: int,
+    *,
+    measured_boxes: bool = False,
 ) -> tuple[list[LayoutPlacement], str]:
     if original_rotation:
         return placements, layout_source
@@ -209,7 +214,14 @@ def _refine_scan_layout(
     ):
         return measured, "measured_scan_rows"
     return _apply_vertical_layout(
-        page, ocr_page, translated_page, placements, config, fonts, layout_source
+        page,
+        ocr_page,
+        translated_page,
+        placements,
+        config,
+        fonts,
+        layout_source,
+        measured_boxes=measured_boxes,
     )
 
 
@@ -221,13 +233,16 @@ def _apply_vertical_layout(
     config: Text2PdfConfig,
     fonts: tuple[FontAsset, ...],
     layout_source: str,
+    *,
+    measured_boxes: bool = False,
 ) -> tuple[list[LayoutPlacement], str]:
     columns = native_vertical_columns(
         page, placements, ocr_page, translated_page, fonts
     )
     if columns is not None:
         return columns, "native_vertical_columns"
-    if config.font_size is None:
+    # Measured boxes come with the size of the source lettering.
+    if config.font_size is None and not measured_boxes:
         placements = size_visual_placements(page, placements, ocr_page, translated_page)
     return placements, layout_source
 

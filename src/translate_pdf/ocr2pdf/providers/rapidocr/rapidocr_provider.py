@@ -41,6 +41,24 @@ class RapidOCRProvider(PyMuPDF4LLMProvider):
     def _requires_tesseract(self) -> bool:
         return False
 
+    def detect_lines(
+        self,
+        page: pymupdf.Page,
+        ocr_config: OCRConfig,
+    ) -> list[TextSpan]:
+        """Return the measured text lines of a page, without grouping them.
+
+        This adds an OCR text layer to ``page``, so pass a page that is not saved.
+        """
+        self._detections = []
+        self._run_configured_ocr(
+            page,
+            dpi=ocr_config.ocr_dpi.value,
+            language=ocr_config.ocr_language,
+            keep_ocr_text=False,
+        )
+        return self._detections
+
     @override
     def extract_page(
         self,

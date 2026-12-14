@@ -10,7 +10,11 @@ import pymupdf
 
 from ...ocr2pdf.model.metadata import BoundingBox, PageMetadata
 from ...translate.model.metadata import TranslatedPageMetadata
-from ..model.constant import MEASURED_COLUMN_MINIMUM_ASPECT, MEASURED_FONT_STYLE
+from ..model.constant import (
+    MEASURED_CJK_SIZE_RATIO,
+    MEASURED_COLUMN_MINIMUM_ASPECT,
+    MEASURED_FONT_STYLE,
+)
 from ..model.font_asset import FontAsset
 from ..model.layout_placement import LayoutPlacement
 from ..model.text2pdf_config import Text2PdfConfig
@@ -35,13 +39,19 @@ def build_measured_layout(
         span_id = placement.span_ids[0]
         text = translated_page.text[span_id].translation.translation
         box = placement.bounding_box
+        size = placement.font_size
         if not uses_non_latin_script(text):
             box = _widen_column(box, boxes[:span_id] + boxes[span_id + 1 :], page.rect)
+        if uses_non_latin_script(ocr_page.text[span_id].text):
+            size *= MEASURED_CJK_SIZE_RATIO
         widened.append(
             replace(
                 placement,
                 bounding_box=box,
+                font_size=size,
                 font_index=_font_index(fonts, config, placement.font_index),
+                # Comic lettering is heavy, and some fonts load in a thin weight.
+                bold=True,
             )
         )
     return widened

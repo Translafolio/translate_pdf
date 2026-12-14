@@ -57,8 +57,8 @@ logger = logging.getLogger("translate_pdf.main")
 
 # Input documents, translated one after another: INPUT_DIRECTORY / "<name>.pdf".
 DOCUMENTS: list[str] = [
-    "ONE_PIECE_page_004",
-    "ONE_PIECE_page_005"
+    "DOCUMENT_NAME_page_001",
+    "DOCUMENT_NAME_page_004"
 ]
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
@@ -73,13 +73,13 @@ NO_CACHE = False
 WRITE_ARTIFACTS = True
 # True adds an OCR step and a text step copy of each page, with outlined boxes.
 DEBUG_MODE = True
-SKIP_TRANSLATION = True
+SKIP_TRANSLATION = False
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
 OCR_MODEL = LlmModel.DEEPSEEK_FLASH
 OCR_DPI = OCRDpi.MEDIUM
-OCR_MAX_WORKERS = 4
+OCR_MAX_WORKERS = 1
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM

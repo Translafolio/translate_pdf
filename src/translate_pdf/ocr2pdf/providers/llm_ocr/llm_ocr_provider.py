@@ -21,6 +21,7 @@ from ...model.llm_ocr_response_error import LlmOcrResponseError
 from ...model.metadata import BoundingBox, TextMetadata
 from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
+from ...utils.detected_boxes import snap_to_detected_lines
 from ...utils.llm_ocr_response import (
     build_llm_ocr_response_format,
     parse_llm_ocr_response,
@@ -156,13 +157,50 @@ class LlmOcrProvider(OcrProvider):
                 ocr_attempted=fallback.ocr_attempted,
                 native_fallback=fallback.native_fallback,
             )
-        metadata = merge_band_spans(page_bounds, bands, band_spans)
+        metadata = self._measure_boxes(
+            page,
+            page_number,
+            ocr_config,
+            merge_band_spans(page_bounds, bands, band_spans),
+        )
         return OcrResult(
             page_number=page_number,
             text=_build_page_text(metadata),
             metadata=metadata,
             ocr_attempted=True,
         )
+
+    @staticmethod
+    def _measure_boxes(
+        page: pymupdf.Page,
+        page_number: int,
+        ocr_config: OCRConfig,
+        metadata: list[TextMetadata],
+    ) -> list[TextMetadata]:
+        """Keep the model's text and take positions from a text detector."""
+        if not metadata:
+            return metadata
+        try:
+            with pdf_runtime():
+                lines = RapidOCRProvider().detect_lines(page, ocr_config)
+        except (
+            AssertionError,
+            ImportError,
+            IndexError,
+            KeyError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as error:
+            logger.warning(
+                "LLM OCR box measurement failed page: %s error_type: %s; "
+                "keeping the model boxes",
+                page_number,
+                type(error).__name__,
+            )
+            return metadata
+        return snap_to_detected_lines(metadata, lines)
 
     @staticmethod
     def _render_page_image(

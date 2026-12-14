@@ -976,7 +976,7 @@ def test_render_translated_pdf_adds_the_debug_overlay_only_when_enabled(
     [
         ("rapidocr", True),
         ("rapidtess", True),
-        ("llm_ocr", False),
+        ("llm_ocr", True),
         ("pymupdf4llm", False),
     ],
 )

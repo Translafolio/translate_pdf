@@ -10,6 +10,7 @@ from typing import cast
 import pymupdf
 
 from ....ocr2pdf.model.constant import (
+    DETECTED_BOX_SETTINGS,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
     LLM_OCR_SYSTEM_PROMPT,
@@ -70,6 +71,7 @@ def hash_ocr_configuration(provider_name: str, ocr_config: OCRConfig) -> bytes:
             LLM_OCR_BAND_USER_PROMPT,
         ]
         config_payload["page_bands"] = LLM_OCR_BAND_SETTINGS
+        config_payload["detected_boxes"] = DETECTED_BOX_SETTINGS
         config_payload["response_format"] = build_llm_ocr_response_format()
     payload = json.dumps(
         {
