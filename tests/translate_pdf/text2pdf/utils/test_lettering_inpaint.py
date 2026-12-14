@@ -200,3 +200,57 @@ def test_patch_encoding_failure_is_reported(monkeypatch: pytest.MonkeyPatch) -> 
             page, _white(), pymupdf.IRect(0, 0, 10, 10), 3.0, pymupdf.Point(0, 0)
         )
     document.close()
+
+
+def _dotted_gradient() -> np.ndarray:
+    # A left-to-right gradient with fine grain, like a printed dotted tone.
+    grain = np.random.default_rng(7).integers(-16, 17, size=(SIZE, SIZE, 1))
+    ramp = np.linspace(80, 200, SIZE).reshape(1, SIZE, 1)
+    pixels = np.clip(ramp + grain, 0, 255).astype(np.uint8)
+    return np.repeat(pixels, 3, axis=2)
+
+
+def test_lettering_on_a_dotted_gradient_is_refilled_with_the_gradient() -> None:
+    document, page = _scan(_draw_glyphs(_dotted_gradient()))
+
+    assert inpaint_scanned_lettering(page, [REGION]) == []
+
+    rendered = _render(page).astype(np.int16)
+    # The glyphs are gone, and the fill follows the gradient across the box.
+    assert rendered[140:160, 125:172].min() > 60
+    assert rendered[150, 170, 0] > rendered[150, 127, 0]
+    document.close()
+
+
+def test_side_grain_without_room_beside_the_box_is_smooth() -> None:
+    grain = np.ones((10, 10, 3))
+
+    flat = lettering_inpaint._side_grain(grain, pymupdf.IRect(1, 2, 9, 6))
+
+    assert flat.shape == (4, 8, 3)
+    assert not flat.any()
+
+
+def test_side_grain_uses_the_quieter_side() -> None:
+    grain = np.zeros((10, 30, 3))
+    grain[:, 20:30] = 50
+
+    side = lettering_inpaint._side_grain(grain, pymupdf.IRect(10, 2, 20, 6))
+
+    assert side.shape == (4, 10, 3)
+    assert not side.any()
+
+
+def test_surroundings_that_are_not_one_gradient_are_not_refilled() -> None:
+    # Four tiles at two tones: no smooth surface fits them.
+    grain = np.random.default_rng(3).integers(-16, 17, size=(40, 40, 1))
+    tiles = np.full((40, 40, 1), 60)
+    tiles[:20, 20:] = 220
+    tiles[20:, :20] = 220
+    crop = np.repeat(np.clip(tiles + grain, 0, 255).astype(np.uint8), 3, axis=2)
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((15, 15, 25, 25), (5, 5, 35, 35))
+    )
+    assert np.array_equal(crop, before)

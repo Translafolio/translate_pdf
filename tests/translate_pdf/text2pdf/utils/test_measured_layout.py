@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pymupdf
 import pytest
 from PIL import ImageFont
@@ -9,7 +10,10 @@ from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.text2pdf.model.font_asset import FontAsset
 from translate_pdf.text2pdf.model.layout_placement import LayoutPlacement
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
-from translate_pdf.text2pdf.utils.measured_layout import build_measured_layout
+from translate_pdf.text2pdf.utils.measured_layout import (
+    _stop_at_borders,
+    build_measured_layout,
+)
 from translate_pdf.translate.model.metadata import (
     TextTranslationMetadata,
     TranslatedPageMetadata,
@@ -143,3 +147,31 @@ def test_prefers_a_regular_font_unless_a_family_is_configured(
     )
 
     assert placement.font_index == font_index
+
+
+def _paper(*ink_columns: int) -> np.ndarray:
+    gray = np.full((600, 800), 255, dtype=np.uint8)
+    for column in ink_columns:
+        gray[:, column] = 0
+    return gray
+
+
+def test_widened_box_stops_at_borders_on_both_sides() -> None:
+    widened = BoundingBox(55, 40, 90, 100)
+
+    stopped = _stop_at_borders(widened, COLUMN, _paper(140, 260), "#ffffff")
+
+    assert stopped == BoundingBox(72, 40, 56, 100)
+    assert _stop_at_borders(widened, COLUMN, _paper(), "#ffffff") == widened
+
+
+def test_border_search_handles_page_edges_and_boxes_off_the_image() -> None:
+    at_edge = BoundingBox(0, 40, 60, 100)
+    assert _stop_at_borders(at_edge, BoundingBox(5, 40, 20, 100), _paper(), "#ffffff") == at_edge
+    right_edge = BoundingBox(340, 40, 60, 100)
+    assert _stop_at_borders(
+        right_edge, BoundingBox(360, 40, 20, 100), _paper(), "#ffffff"
+    ) == right_edge
+
+    below = BoundingBox(55, 1000, 90, 100)
+    assert _stop_at_borders(below, COLUMN, _paper(140), "#ffffff") == below

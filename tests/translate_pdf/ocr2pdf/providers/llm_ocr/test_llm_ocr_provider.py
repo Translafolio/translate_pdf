@@ -337,6 +337,25 @@ def test_glossary_terms_become_a_prompt_hint() -> None:
     assert "ルフィ, エルバフ" in provider._glossary_hint
 
 
+def test_measure_boxes_snaps_to_detected_lines_or_keeps_model_boxes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = FakePage()
+    span = _region("こんな", box=BoundingBox(0, 0, 100, 200))
+    assert LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), []) == []
+
+    line = {"text": "こんな", "font": "", "size": 30.0, "bbox": (40.0, 10.0, 70.0, 100.0)}
+    monkeypatch.setattr(llm_module.RapidOCRProvider, "detect_lines", lambda *args: [line])
+    measured = LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), [span])
+    assert measured[0].bounding_box == BoundingBox(40.0, 10.0, 30.0, 90.0)
+
+    def fail(*args: object) -> list[object]:
+        raise RuntimeError("detector failed")
+
+    monkeypatch.setattr(llm_module.RapidOCRProvider, "detect_lines", fail)
+    assert LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), [span]) == [span]
+
+
 def test_reread_keeps_better_readings_and_skips_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

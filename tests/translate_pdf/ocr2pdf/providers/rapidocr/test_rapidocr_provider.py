@@ -200,3 +200,20 @@ def test_reads_each_column_once_through_the_real_layout(
     assert (box.x, box.y, box.width, box.height) == pytest.approx(
         (60, 20, 60, 140), abs=1
     )
+
+
+def test_detect_lines_returns_the_measured_lines_without_grouping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rapid_module, "import_module", lambda _: FakeRapidOCR(COLUMNS))
+    provider = RapidOCRProvider()
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=PAGE_SIZE, height=PAGE_SIZE)
+        lines = provider.detect_lines(page, OCRConfig(ocr_language=Language.JAPANESE))
+
+    assert [line["text"] for line in lines] == ["left", "right"]
+    assert [tuple(round(value) for value in line["bbox"]) for line in lines] == [
+        (60, 20, 80, 120),
+        (80, 20, 100, 120),
+    ]
