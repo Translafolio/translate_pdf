@@ -57,19 +57,18 @@ logger = logging.getLogger("translate_pdf.main")
 
 # Input documents, translated one after another: INPUT_DIRECTORY / "<name>.pdf".
 DOCUMENTS: list[str] = [
-    "DOCUMENT_NAME_page_001",
-    "DOCUMENT_NAME_page_004"
+    "DOCUMENT_NAME"
 ]
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 
 ## Language Config
 SOURCE_LANGUAGE = Language.JAPANESE
-TARGET_LANGUAGE = Language.ENGLISH
+TARGET_LANGUAGE = Language.SPANISH
 
 
 # Reuse each stage independently using its own source and processing settings.
-NO_CACHE = False
+NO_CACHE = True
 WRITE_ARTIFACTS = True
 # True adds an OCR step and a text step copy of each page, with outlined boxes.
 DEBUG_MODE = True
@@ -83,7 +82,7 @@ OCR_MAX_WORKERS = 1
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.OLLAMA_GEMMA3_4B
+TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
 LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
