@@ -9,8 +9,10 @@ permissions:
 
 jobs:
   bump-version:
+    # Version updates target develop. Security updates always target main.
     if: >-
       github.actor == 'dependabot[bot]' &&
+      (github.event.pull_request.base.ref == 'develop' || github.event.pull_request.base.ref == 'main') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'dependabot/')
     runs-on: ubuntu-latest
@@ -26,24 +28,33 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Bump project version when it matches main
+      # main takes a stable patch bump. develop takes a pre-release one, and a
+      # dependency update is a patch change, so a pre-release that is open is already
+      # at that level or higher: 1.2.0 -> 1.2.1b1, then only 1.2.1b1 -> 1.2.1b2.
+      - name: Bump project version when it matches the base branch
         id: version
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
-          git fetch --no-tags origin main
-          MAIN_VERSION="$(git show FETCH_HEAD:pyproject.toml | python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')"
-          CURRENT_VERSION="$(uv version --short)"
+          # uv version --frozen reads uv.lock, which the bump below leaves stale until
+          # the lock step, so versions are read from pyproject.toml with --no-sync.
+          git fetch --no-tags origin "$BASE_REF"
+          BASE_VERSION="$(git show FETCH_HEAD:pyproject.toml | python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')"
+          CURRENT_VERSION="$(uv version --short --no-sync)"
 
-          if [[ "$CURRENT_VERSION" != "$MAIN_VERSION" ]]; then
+          if [[ "$CURRENT_VERSION" != "$BASE_VERSION" ]]; then
             echo "bumped=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          uv version --bump patch --frozen
-          NEW_VERSION="$(uv version --short)"
-          if [[ "$NEW_VERSION" == "$MAIN_VERSION" ]]; then
-            echo "::error::Project version still matches main after the patch bump."
-            exit 1
+          if [[ "$BASE_REF" == "main" ]]; then
+            uv version --bump patch --frozen
+          elif [[ "$CURRENT_VERSION" == *[a-zA-Z]* ]]; then
+            uv version --bump beta --frozen
+          else
+            uv version --bump patch --bump beta --frozen
           fi
+          NEW_VERSION="$(uv version --short --no-sync)"
 
           python - "$CURRENT_VERSION" "$NEW_VERSION" <<'PY'
           from pathlib import Path

@@ -1,0 +1,152 @@
+name: Pull request to develop
+
+on:
+  pull_request:
+    branches:
+      - develop
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Pushes made with the default token do not start new workflow runs. Set the
+      # VERSION_BUMP_TOKEN secret to a personal access token to get a run, and so
+      # required status checks, on the version bump commit.
+      - name: Check out pull request branch
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+          fetch-depth: 0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+
+      # Dependabot pull requests are bumped by dependabot-version-bump.yml instead:
+      # their token cannot push here, and Dependabot has no secrets in this event.
+      # The release component to raise comes from the branch type, as named by
+      # Conventional Branch (https://conventional-branch.github.io):
+      #   feature/*, feat/*                 -> minor
+      #   any other branch name              -> patch (bugfix/, fix/, hotfix/, chore/)
+      # The repository's branch name ruleset rejects names that are not Conventional Branch.
+      # A major release is not a branch type: bump it by hand with
+      # 'uv version --bump major --bump beta' and the workflow keeps it.
+      # A pre-release of an equal or higher level is already open, so then only the
+      # pre-release number moves: 1.2.1b1 -> 1.2.1b2. Otherwise the level is raised
+      # as well: 1.2.0 -> 1.2.1b1, 1.2.1b2 -> 1.3.0b1, 1.3.0b2 -> 2.0.0b1.
+      - name: Bump pre-release version when it matches develop
+        id: version
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          read_version() {
+            python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'
+          }
+          # Release part of a version without its pre-release suffix, as sortable text.
+          release_key() {
+            local release="${1%%[a-zA-Z]*}" major minor patch
+            IFS=. read -r major minor patch <<< "$release"
+            printf '%05d%05d%05d' "$major" "$minor" "$patch"
+          }
+
+          git fetch --no-tags origin main develop
+          DEVELOP_VERSION="$(git show origin/develop:pyproject.toml | read_version)"
+          MAIN_VERSION="$(git show origin/main:pyproject.toml | read_version)"
+          CURRENT_VERSION="$(uv version --short --frozen)"
+          echo "develop=$DEVELOP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "main=$MAIN_VERSION" >> "$GITHUB_OUTPUT"
+
+          if [[ "$CURRENT_VERSION" != "$DEVELOP_VERSION" ]]; then
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::notice::Pull requests from forks cannot be bumped automatically."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "$HEAD_REF" in
+            feature/* | feat/*) LEVEL=minor ;;
+            *) LEVEL=patch ;;
+          esac
+
+          # The release version this branch's level leads to from main's stable one.
+          IFS=. read -r MAIN_MAJOR MAIN_MINOR MAIN_PATCH <<< "${MAIN_VERSION%%[a-zA-Z]*}"
+          case "$LEVEL" in
+            minor) TARGET="${MAIN_MAJOR}.$((MAIN_MINOR + 1)).0" ;;
+            patch) TARGET="${MAIN_MAJOR}.${MAIN_MINOR}.$((MAIN_PATCH + 1))" ;;
+          esac
+
+          # --bump stable only succeeds when the version is a pre-release.
+          if uv version --bump stable --dry-run --short >/dev/null 2>&1 \
+            && [[ ! "$(release_key "$CURRENT_VERSION")" < "$(release_key "$TARGET")" ]]; then
+            uv version --bump beta --no-sync
+          else
+            uv version --bump "$LEVEL" --bump beta --no-sync
+          fi
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+
+      - name: Commit version bump
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pyproject.toml uv.lock
+          git commit -m "chore: bump pre-release version"
+          git push origin "HEAD:${PR_HEAD_REF}"
+
+      - name: Check project version is a new pre-release
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          DEVELOP_VERSION: ${{ steps.version.outputs.develop }}
+          MAIN_VERSION: ${{ steps.version.outputs.main }}
+        run: |
+          release_key() {
+            local release="${1%%[a-zA-Z]*}" major minor patch
+            IFS=. read -r major minor patch <<< "$release"
+            printf '%05d%05d%05d' "$major" "$minor" "$patch"
+          }
+          PR_VERSION="$(uv version --short --frozen)"
+          if ! uv version --bump stable --dry-run --short >/dev/null 2>&1; then
+            echo "::error::Project version ${PR_VERSION} is not a pre-release. Run 'uv version --bump patch --bump beta'."
+            exit 1
+          fi
+          if [[ "$PR_VERSION" == "$DEVELOP_VERSION" ]]; then
+            echo "::error::Project version ${PR_VERSION} matches develop. Run 'uv version --bump beta'."
+            exit 1
+          fi
+          if [[ ! "$(release_key "$PR_VERSION")" > "$(release_key "$MAIN_VERSION")" ]]; then
+            echo "::error::Project version ${PR_VERSION} is not newer than main (${MAIN_VERSION}). Merge main into this branch."
+            exit 1
+          fi
+
+      - name: Install project and development dependencies
+        id: dependencies
+        run: uv sync --locked --group dev
+
+      - name: Check coverage
+        run: uv run --locked pytest --cov=translate_pdf --cov-branch --cov-fail-under=100
+
+      - name: Check Ruff
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: uv run --locked ruff check .
+
+      - name: Check mypy
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: uv run --locked mypy src
+
+      - name: Build wheel
+        run: uv build --wheel --out-dir dist
