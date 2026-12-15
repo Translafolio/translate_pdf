@@ -1,6 +1,6 @@
 [project]
 name = "translate-pdf"
-version = "1.2.1"
+version = "1.2.2b1"
 description = "Translate PDF extracts text from digital and scanned PDFs, translates it with a configured LLM, and writes a translated PDF with visual lettering. OCR, translations, page layout decisions, run settings, and cache metadata are persisted in PostgreSQL so a later run can reuse completed work."
 readme = "README.md"
 authors = [
@@ -8,7 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "litellm==1.112.2",
+    "litellm==1.113.3",
     "psycopg2>=2.9.13",
     "pymupdf>=2.0",
     "pymupdf4llm==2.2",
