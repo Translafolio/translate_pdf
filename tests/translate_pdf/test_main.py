@@ -229,6 +229,40 @@ def test_database_connection_failure_reasons(
     assert application._database_connection_failure_reason(error) == expected
 
 
+def test_main_keeps_the_committed_default_settings() -> None:
+    """Fail when local experiment settings are left in main.py.
+
+    Change these values here only when the shipped defaults change on purpose.
+    """
+    assert application.DOCUMENTS == ["DOCUMENT_NAME"]
+    assert application.SERIES is None
+    assert application.PAGES is None
+    assert application.INPUT_DIRECTORY == Path("data/assets/input")
+    assert application.OUTPUT_DIRECTORY == Path("data/assets/output")
+    assert application.SOURCE_LANGUAGE is application.Language.JAPANESE
+    assert application.TARGET_LANGUAGE is application.Language.ENGLISH
+    assert application.NO_CACHE is False
+    assert application.WRITE_ARTIFACTS is True
+    assert application.DEBUG_MODE is False
+    assert application.SKIP_TRANSLATION is False
+    assert application.OCR_PROVIDER is application.OcrProviderType.LLM_OCR
+    assert application.OCR_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.OCR_DPI is application.OCRDpi.MEDIUM
+    assert application.OCR_MAX_WORKERS == 8
+    assert (
+        application.TRANSLATION_PROVIDER is application.TranslationProviderType.LITELLM
+    )
+    assert application.TRANSLATION_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.LETTERING_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.FONTS_DIRECTORY == Path("fonts")
+    assert application.PRESERVE_STYLE is True
+    assert application.RUN_END2END is False
+    assert application.END2END_CASES is None
+    assert application.END2END_REPETITIONS == 1
+    assert application.END2END_MINIMUM_SCORE == 90
+    assert application.END2END_MAXIMUM_DROP == 2
+
+
 def test_sdk_config_builder_and_public_summary() -> None:
     config = application._build_sdk_config("secret")
     summary = application._summarize_sdk_config(config, "report")

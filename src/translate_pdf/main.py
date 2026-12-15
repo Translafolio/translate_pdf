@@ -70,28 +70,28 @@ OUTPUT_DIRECTORY = Path("data/assets/output")
 
 ## Language Config
 SOURCE_LANGUAGE = Language.JAPANESE
-TARGET_LANGUAGE = Language.SPANISH
+TARGET_LANGUAGE = Language.ENGLISH
 
 
 # Reuse each stage independently using its own source and processing settings.
-NO_CACHE = True
+NO_CACHE = False
 WRITE_ARTIFACTS = True
 # True adds an OCR step and a text step copy of each page, with outlined boxes.
-DEBUG_MODE = True
+DEBUG_MODE = False
 SKIP_TRANSLATION = False
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.DEEPSEEK_FLASH
+OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 OCR_DPI = OCRDpi.MEDIUM
-OCR_MAX_WORKERS = 1
+OCR_MAX_WORKERS = 8
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
+TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
+LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 

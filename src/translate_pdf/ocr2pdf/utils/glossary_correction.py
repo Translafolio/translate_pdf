@@ -20,9 +20,16 @@ _SKIPPED_KINDS = frozenset(
 def correct_page_glossary_terms(result: OcrResult, terms: Sequence[str]) -> OcrResult:
     """Return ``result`` with near-miss glossary terms corrected in each region.
 
-    The page text receives the same replacements as its regions.
+    The page text receives the same replacements as its regions. Only text read
+    by OCR is corrected: a page's own digital text is exact, so a word one edit
+    away from a term is a different word, not a misread.
     """
-    if not terms or not result.metadata:
+    if (
+        not terms
+        or not result.metadata
+        or not result.ocr_attempted
+        or result.native_fallback
+    ):
         return result
     page_text = result.text
     spans: list[TextMetadata] = []

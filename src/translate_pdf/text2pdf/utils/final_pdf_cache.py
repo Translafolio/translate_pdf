@@ -32,6 +32,7 @@ from ...shared.image.model.constant import LLM_IMAGE_SETTINGS
 from ...shared.litellm.model.llm_config import LlmConfig
 from ...shared.output.model.constant import DOCUMENTS_DIRECTORY
 from ...shared.pdf.utils.validation import validate_pdf
+from ...shared.prompt_guard.model.constant import PROMPT_GUARD_SETTINGS
 from ...translate.model.constant import TRANSLATION_PROMPT_VERSION
 from ...translate.model.translation_provider_config import TranslationProviderConfig
 from ...translate.model.translation_provider_type import TranslationProviderType
@@ -142,6 +143,7 @@ def build_final_pdf_cache_settings(
         **LLM_OCR_REREAD_SETTINGS,
         "expected_scripts": EXPECTED_SCRIPTS_BY_OCR_CODE,
     }
+    settings["prompt_guard"] = PROMPT_GUARD_SETTINGS
     settings["glossary_rules"] = {
         "ocr_prompt": LLM_OCR_GLOSSARY_PROMPT,
         "translation_prompt": GLOSSARY_PROMPT,

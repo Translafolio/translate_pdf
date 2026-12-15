@@ -24,6 +24,16 @@ def test_corrects_regions_and_page_text() -> None:
     assert [span.text for span in corrected.metadata] == ["エルバフへ", "エルパフ!!"]
 
 
+def test_leaves_digital_and_fallback_text_unchanged() -> None:
+    digital = OcrResult(1, "工ルバフ\n", [_span("工ルバフ")], ocr_attempted=False)
+    fallback = OcrResult(
+        1, "工ルバフ\n", [_span("工ルバフ")], ocr_attempted=True, native_fallback=True
+    )
+
+    assert correct_page_glossary_terms(digital, TERMS) is digital
+    assert correct_page_glossary_terms(fallback, TERMS) is fallback
+
+
 def test_returns_the_same_result_when_nothing_changes() -> None:
     result = OcrResult(1, "エルバフ\n", [_span("エルバフ")], ocr_attempted=True)
     empty = OcrResult(1, "", [], ocr_attempted=True)

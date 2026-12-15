@@ -1,3 +1,4 @@
+import json
 import logging
 from collections.abc import Generator, Sequence
 from dataclasses import replace
@@ -67,7 +68,11 @@ class LlmOcrProvider(OcrProvider):
         self._glossary_terms = terms[:LLM_OCR_GLOSSARY_MAX_TERMS]
         self._glossary_hint = (
             LLM_OCR_GLOSSARY_PROMPT.format(
-                terms=", ".join(terms[:LLM_OCR_GLOSSARY_MAX_TERMS])
+                terms=json.dumps(
+                    terms[:LLM_OCR_GLOSSARY_MAX_TERMS],
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
             )
             if terms
             else ""

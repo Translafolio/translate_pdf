@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 from typing import NoReturn
@@ -34,6 +35,11 @@ from ..shared.glossary.utils.term_matching import select_page_terms
 from ..shared.language.utils.language_tag import normalize_source_language
 from ..shared.litellm.utils.payload import compact_json
 from ..shared.litellm.utils.token_usage import TokenUsageCollector, track_token_usage
+from ..shared.prompt_guard.model.constant import INSTRUCTION_SPAN_PROMPT
+from ..shared.prompt_guard.utils.instruction_detection import (
+    guarded_prompt_version,
+    instruction_span_ids,
+)
 from .model.constant import (
     CONTEXT_SAFETY_TOKENS,
     DEFAULT_TRANSLATION_MODEL,
@@ -84,13 +90,31 @@ def _translate_page(
     prompt = TRANSLATION_PROMPT.format(
         source_language=source_language, target_language=target_language
     ) + build_glossary_prompt(glossary_terms)
+    isolated_ids = instruction_span_ids(span.text for span in page.text)
     batches = batch_page_spans(
-        page,
+        _without_spans(page, isolated_ids),
         prompt,
         provider.model,
         provider.context_window_tokens,
         provider.max_output_tokens,
     )
+    if isolated_ids:
+        # Text that addresses the model is translated alone, so it cannot sway
+        # the translation of its neighbors, nor see them.
+        logger.warning(
+            "Translation isolated instruction-like spans page: %s spans: %s",
+            page.page,
+            len(isolated_ids),
+        )
+        batches.extend(
+            estimate_translation_batch(
+                {span_id: page.text[span_id].text},
+                page.page,
+                prompt + INSTRUCTION_SPAN_PROMPT,
+                provider.model,
+            )
+            for span_id in sorted(isolated_ids)
+        )
     translations: dict[int, str] = {}
     warnings: dict[int, str] = {}
     pending_batches: list[PendingTranslationBatch] = [
@@ -161,6 +185,19 @@ def _translate_page(
         )
 
     return _build_translated_page(page, translations, warnings)
+
+
+def _without_spans(page: PageMetadata, span_ids: frozenset[int]) -> PageMetadata:
+    """Blank the given spans, keeping every other span's ID, so they are not batched."""
+    if not span_ids:
+        return page
+    return replace(
+        page,
+        text=[
+            replace(span, text="") if index in span_ids else span
+            for index, span in enumerate(page.text)
+        ],
+    )
 
 
 def _request_translation_batch(
@@ -751,7 +788,10 @@ def _translate_run_page(
         source_sha256=hash_translation_source(page),
         provider_sha256=provider.cache_identity,
         llm_model=provider.model,
-        prompt_version=glossary_prompt_version(TRANSLATION_PROMPT_VERSION, page_terms),
+        prompt_version=guarded_prompt_version(
+            glossary_prompt_version(TRANSLATION_PROMPT_VERSION, page_terms),
+            bool(instruction_span_ids(span.text for span in page.text)),
+        ),
     )
     cached_translation = None if no_cache else get_completed_translation(key)
     if cached_translation is not None:
