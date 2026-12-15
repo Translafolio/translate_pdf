@@ -31,21 +31,21 @@ Set the database passwords in `.env` before the first start. For a hosted model,
 
 The `translate-pdf` command is configured in Python, in [`src/translate_pdf/main.py`](src/translate_pdf/main.py):
 
-- `RUN_END2END`: when `True`, the command runs the [benchmark](#end-to-end-benchmarks) instead of translating your document. Set it to `False` to translate.
-- `DOCUMENT_NAME`: the input filename without `.pdf`.
+- `RUN_END2END`: when `True`, the command runs the [benchmark](#end-to-end-benchmarks) instead of translating your documents. Set it to `False` to translate.
+- `DOCUMENTS`: the input filenames without `.pdf`, translated one after another. A failed document does not stop the others.
 - `INPUT_DIRECTORY` and `OUTPUT_DIRECTORY`: default to `data/assets/input` and `data/assets/output`.
 - `SOURCE_LANGUAGE` and `TARGET_LANGUAGE`: `Language` members. OCR reads the source language.
 - `OCR_PROVIDER`: the extraction provider.
 - `OCR_MODEL`, `TRANSLATION_MODEL` and `LETTERING_MODEL`: the models that read pages (with `LLM_OCR`), translate text, and place it on the page.
 - `FONTS_DIRECTORY` and `PRESERVE_STYLE`: PDF appearance.
 
-Put the input PDF in the input directory, then run:
+Put the input PDFs in the input directory, then run:
 
 ```shell
 uv run translate-pdf
 ```
 
-The translated PDF and run reports are written under the output directory.
+Each document's translated PDF and run report are written under the output directory.
 
 ## End-to-end benchmarks
 

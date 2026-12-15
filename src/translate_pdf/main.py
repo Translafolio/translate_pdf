@@ -55,8 +55,16 @@ from translate_pdf.text2pdf.utils.final_pdf_cache import (
 
 logger = logging.getLogger("translate_pdf.main")
 
-# Input document: INPUT_DIRECTORY / "<DOCUMENT_NAME>.pdf".
-DOCUMENT_NAME = "DOCUMENT_NAME"
+# Input documents, translated one after another: INPUT_DIRECTORY / "<name>.pdf".
+DOCUMENTS: list[str] = [
+    "DOCUMENT_NAME"
+]
+# Series of the documents, such as "One Piece", which selects its glossary.
+# None guesses it from each PDF's title or file name; a weak guess uses no glossary.
+SERIES: str | None = None
+# 1-based PDF pages to translate, such as (6, 14, 16); None translates every page.
+PAGES: tuple[int, ...] | None = None
+
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
 
@@ -68,6 +76,9 @@ TARGET_LANGUAGE = Language.ENGLISH
 # Reuse each stage independently using its own source and processing settings.
 NO_CACHE = False
 WRITE_ARTIFACTS = True
+# True adds an OCR step and a text step copy of each page, with outlined boxes.
+DEBUG_MODE = False
+SKIP_TRANSLATION = False
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
@@ -84,7 +95,7 @@ LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 
-# Run mode: False translates DOCUMENT_NAME, True runs the end-to-end benchmark.
+# Run mode: False translates DOCUMENTS, True runs the end-to-end benchmark.
 RUN_END2END = False
 # End-to-end benchmark, used only when RUN_END2END is True.
 END2END_MANIFEST = Path("src/translate_pdf/end2end/samples/suite.json")
@@ -127,7 +138,6 @@ def _run_end2end(database_config: DatabaseConfig, api_key: str | None) -> int:
 
     sdk_config = _build_sdk_config(api_key)
     config = AppConfig(
-        document_name=DOCUMENT_NAME,
         input_directory=INPUT_DIRECTORY,
         output_directory=OUTPUT_DIRECTORY,
         no_cache=sdk_config.no_cache,
@@ -159,16 +169,38 @@ def _run_application(
     database_config: DatabaseConfig,
     api_key: str | None,
 ) -> int:
-    """Run the configured input document through the public SDK interface."""
+    """Translate every configured document; a failed one does not stop the rest."""
+    if not DOCUMENTS:
+        logger.error("DOCUMENTS is empty; nothing to translate")
+        return 1
     sdk_config = _build_sdk_config(api_key)
+    failed = [
+        name
+        for name in DOCUMENTS
+        if _translate_document(database_config, sdk_config, name) != 0
+    ]
+    logger.info(
+        "Run finished translated: %s failed: %s",
+        len(DOCUMENTS) - len(failed),
+        failed,
+    )
+    return 1 if failed else 0
+
+
+def _translate_document(
+    database_config: DatabaseConfig,
+    sdk_config: SdkConfig,
+    document_name: str,
+) -> int:
+    """Run one PDF through the public SDK interface and export the result."""
     run_path = generate_run_path(OUTPUT_DIRECTORY)
     configure_logging(run_path / RUN_LOG_FILE_NAME)
     file_context = FileContext.from_name(
-        DOCUMENT_NAME,
-        input_file_path=INPUT_DIRECTORY / f"{DOCUMENT_NAME}.pdf",
+        document_name,
+        input_file_path=INPUT_DIRECTORY / f"{document_name}.pdf",
         output_path=OUTPUT_DIRECTORY,
     )
-    app_config_summary = _summarize_sdk_config(sdk_config)
+    app_config_summary = _summarize_sdk_config(sdk_config, document_name)
     write_initial_run_metadata(run_path, app_config_summary)
     logger.info("Run started config_summary: %s", app_config_summary)
 
@@ -176,6 +208,7 @@ def _run_application(
         final_cache_key = build_final_pdf_cache_key(
             file_context.input_file_path,
             sdk_config,
+            PAGES,
         )
     except PdfValidationError as error:
         write_failed_run_metadata(run_path, app_config_summary, [str(error)])
@@ -226,11 +259,17 @@ def _run_application(
     if result.cache_hit:
         write_cached_run_metadata(run_path, app_config_summary, final_pdf_path)
         logger.info(
-            "Final PDF cache reused artifact: %s; OCR, translation and rendering skipped",
+            "Final PDF cache reused document: %s artifact: %s; "
+            "OCR, translation and rendering skipped",
+            document_name,
             final_pdf_path.as_posix(),
         )
     else:
-        logger.info("Text-to-PDF artifact written: %s", final_pdf_path.as_posix())
+        logger.info(
+            "Text-to-PDF artifact written document: %s artifact: %s",
+            document_name,
+            final_pdf_path.as_posix(),
+        )
     return 0
 
 
@@ -248,6 +287,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
         text2pdf=Text2PdfConfig(
             preserve_style=PRESERVE_STYLE,
             fonts_directory=FONTS_DIRECTORY,
+            debug_mode=DEBUG_MODE,
             llm=LlmConfig(model=LETTERING_MODEL, api_key=api_key),
         ),
         translation_provider=TRANSLATION_PROVIDER,
@@ -257,16 +297,23 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
         source_language=SOURCE_LANGUAGE,
         target_language=TARGET_LANGUAGE,
         no_cache=NO_CACHE,
+        skip_translation=SKIP_TRANSLATION,
+        series=SERIES,
+        pages=PAGES,
     )
 
 
-def _summarize_sdk_config(config: SdkConfig) -> dict[str, object]:
+def _summarize_sdk_config(
+    config: SdkConfig, document_name: str
+) -> dict[str, object]:
     """Return public run settings without API keys or other secrets."""
     return {
         "document": {
-            "name": DOCUMENT_NAME,
+            "name": document_name,
             "sourceLanguage": config.source_language,
             "targetLanguage": config.target_language,
+            "series": config.series,
+            "pages": None if config.pages is None else sorted(set(config.pages)),
         },
         "paths": {
             "input": INPUT_DIRECTORY.as_posix(),
@@ -281,6 +328,7 @@ def _summarize_sdk_config(config: SdkConfig) -> dict[str, object]:
             "llm": config.ocr.llm_ocr.public_settings,
         },
         "translation": {
+            "skipped": config.skip_translation,
             "provider": config.translation_provider.value,
             **config.translation.public_settings,
         },

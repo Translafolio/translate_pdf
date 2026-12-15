@@ -861,3 +861,75 @@ def test_scanned_page_snaps_bubbles_and_inpaints_before_redaction(
     assert inpainted == [[snapped.erase_regions[0]]]
     assert page.first_annot is None
     document.close()
+
+
+def test_scanned_page_with_measured_boxes_skips_the_layout_model_and_snapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ocr_page, translated = _pages("one")
+    monkeypatch.setattr(
+        visual_lettering,
+        "evaluate_page_layout",
+        lambda *args, **kwargs: pytest.fail("measured boxes need no layout model"),
+    )
+    monkeypatch.setattr(
+        visual_lettering,
+        "snap_scanned_bubbles",
+        lambda *args: pytest.fail("measured boxes do not drift"),
+    )
+    with pymupdf.open() as document:
+        page = document.new_page(width=200, height=100)
+        image = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 100))
+        image.clear_with(255)
+        page.insert_image(page.rect, pixmap=image)
+
+        result = visual_lettering.render_visual_page(
+            page,
+            ocr_page,
+            translated,
+            Text2PdfConfig(),
+            (_font(),),
+            DocumentType.MANGA,
+            LlmConfig("layout"),
+            measured_boxes=True,
+        )
+
+    assert result["layout_source"] == "ocr_boxes"
+    assert all(fallback["mode"] != "ocr_boxes" for fallback in result["fallbacks"])
+    (requested,) = result["requested_placements"]
+    assert requested["erase_regions"] == (
+        {"x": 10, "y": 10, "width": 20, "height": 20},
+    )
+
+
+def test_page_with_its_own_text_still_uses_the_layout_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ocr_page, translated = _pages("one")
+    monkeypatch.setattr(
+        visual_lettering, "build_native_text_layout", lambda *args: None
+    )
+    monkeypatch.setattr(
+        visual_lettering, "evaluate_page_layout", lambda *args, **kwargs: []
+    )
+    monkeypatch.setattr(
+        visual_lettering,
+        "build_measured_layout",
+        lambda *args: pytest.fail("only scanned pages use measured boxes"),
+    )
+    with pymupdf.open() as document:
+        page = document.new_page(width=200, height=100)
+        page.insert_text((10, 50), "printed text")
+
+        result = visual_lettering.render_visual_page(
+            page,
+            ocr_page,
+            translated,
+            Text2PdfConfig(),
+            (_font(),),
+            DocumentType.MANGA,
+            LlmConfig("layout"),
+            measured_boxes=True,
+        )
+
+    assert result["placements"] == []

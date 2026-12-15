@@ -3,7 +3,7 @@ from ...ocr2pdf.model.text_region_kind import TextRegionKind
 TEXT2PDF_FEATURE_NAME = "text2pdf"
 TEXT2PDF_FILE_SUFFIX = "_TEXT2PDF.pdf"
 TEXT2PDF_STEP_FILE_NAME = "text2pdf.json"
-FINAL_PDF_CACHE_VERSION = 21
+FINAL_PDF_CACHE_VERSION = 25
 PAGE_LAYOUT_CACHE_VERSION = 1
 SCAN_SAMPLE_SCALE = 2
 SCAN_MAX_PIXELS = 4_000_000
@@ -17,6 +17,26 @@ NATIVE_TEXT_LINE_PITCH_TOLERANCE = 0.2
 NATIVE_TEXT_MINIMUM_LINE_PITCH_RATIO = 1.2
 NATIVE_TEXT_ERASURE_PADDING = 1.0
 FINAL_PDF_CACHE_DIRECTORY = "text2pdf_cache"
+# Debug overlay: RGB outline color of each region kind. None marks spans from
+# providers that do not classify regions.
+DEBUG_REGION_COLORS: dict[TextRegionKind | None, tuple[float, float, float]] = {
+    TextRegionKind.DIALOGUE: (0.0, 0.35, 1.0),
+    TextRegionKind.NARRATION: (0.0, 0.65, 0.2),
+    TextRegionKind.SOUND_EFFECT: (0.9, 0.05, 0.05),
+    TextRegionKind.SIGN: (1.0, 0.5, 0.0),
+    TextRegionKind.LOGO: (0.8, 0.0, 0.8),
+    TextRegionKind.WATERMARK: (0.0, 0.7, 0.75),
+    TextRegionKind.OTHER: (0.6, 0.4, 0.2),
+    None: (0.5, 0.5, 0.5),
+}
+DEBUG_UNCLASSIFIED_LABEL = "unclassified"
+DEBUG_OCR_STEP_LABEL = "ocr step"
+DEBUG_TEXT_STEP_LABEL = "text step"
+DEBUG_LEGEND_TITLE = "Box outline colors by text region kind"
+DEBUG_OUTLINE_WIDTH = 1.5
+DEBUG_LEGEND_MINIMUM_FONT_SIZE = 8.0
+DEBUG_LEGEND_FONT_SIZE_RATIO = 0.02
+DEBUG_LEGEND_ROW_RATIO = 1.6
 LAYOUT_IMAGE_DPI = 150
 LAYOUT_COORDINATE_SCALE = 1000.0
 LAYOUT_MAX_ATTEMPTS = 2
@@ -54,6 +74,21 @@ INPAINT_TONE_DENSITY = 0.08
 INPAINT_TEXTURE_SEARCH = 8
 INPAINT_TEXTURE_MATCH_TOLERANCE = 24.0
 INPAINT_TEXTURE_DETAIL_RATIO = 4
+# Dotted gradients, such as a shaded speech bubble, are refilled with a smooth
+# surface fitted around the erase box: their grain hides the lettering's edges.
+# Brightness change across the box surroundings that counts as a gradient.
+INPAINT_GRADIENT_MINIMUM_RANGE = 40.0
+# Typical grain, as the median distance from the local background, of a dotted
+# gradient. Flat paper has none and textured artwork has more.
+INPAINT_GRADIENT_MINIMUM_GRAIN = 5.0
+INPAINT_GRADIENT_MAXIMUM_GRAIN = 20.0
+# Median error of the fitted surface; larger means the surroundings hold
+# borders or artwork rather than one gradient.
+INPAINT_GRADIENT_MAXIMUM_FIT_ERROR = 12.0
+# Share of the surroundings, closest to the fitted surface, used for the fill.
+INPAINT_GRADIENT_KEPT_PERCENTILE = 75
+# Extra margin, in points, covering the light outline drawn around lettering.
+INPAINT_GRADIENT_PADDING = 1.5
 # Scanned bubbles: model boxes drift, so locate the enclosed light region that
 # holds the lettering and use its real text and interior bounds.
 BUBBLE_PIXELS_PER_POINT = 2.0
@@ -81,6 +116,20 @@ BUBBLE_ERASE_MARGIN = 1.5
 # of the text's longer side, and at least the minimum, in points.
 STRAY_PLACEMENT_MARGIN_RATIO = 1.0
 STRAY_PLACEMENT_MINIMUM_MARGIN = 24.0
+# OCR providers whose boxes are measured on the page rather than estimated.
+MEASURED_OCR_PROVIDERS = ("rapidocr", "rapidtess", "llm_ocr")
+# Narrow columns are widened to this share of their height for horizontal text.
+MEASURED_COLUMN_MINIMUM_ASPECT = 0.9
+MEASURED_FONT_STYLE = "Regular"
+# Horizontal lettering reads well smaller than the CJK columns it replaces.
+MEASURED_CJK_SIZE_RATIO = 0.75
+# A widened box stops this far, in points, before a bubble border or artwork.
+MEASURED_BORDER_MARGIN = 2.0
+# Share of the box height, at top and bottom, not checked for borders.
+MEASURED_BORDER_ROW_TRIM = 0.2
+# Pixels darker than the box background by this much are a border or artwork.
+MEASURED_INK_CONTRAST = 100
+MEASURED_PIXELS_PER_POINT = 2.0
 PDF_POINTS_PER_REM = 12.0
 ARTWORK_LETTERING_KINDS = frozenset(
     {TextRegionKind.SOUND_EFFECT, TextRegionKind.LOGO}

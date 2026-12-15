@@ -6,6 +6,8 @@ from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_provider_type import OcrProviderType
 from translate_pdf.shared.config.model.constant import DEFAULT_TARGET_LANGUAGE
 from translate_pdf.shared.language.model.language import Language
+from translate_pdf.shared.pdf.model.constant import MAX_PDF_PAGE_COUNT
+from translate_pdf.shared.series.model.constant import SERIES_TITLE_MAX_LENGTH
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.translate.model.translation_provider_config import (
     TranslationProviderConfig,
@@ -28,6 +30,15 @@ class SdkConfig:
         source_language: Optional source language; defaults to the OCR language.
         target_language: Destination language.
         no_cache: Whether reusable OCR, translation, and PDF entries are bypassed.
+        skip_translation: Whether to place the OCR text back untranslated, which
+            is useful for checking text placement without a translation model.
+        series: Optional series title, such as ``One Piece``. It selects the
+            glossary and is registered when unknown. When omitted, the series
+            is guessed from the PDF title or file name, and a weak guess uses
+            no glossary.
+        pages: Optional 1-based page numbers to translate, such as
+            ``(6, 14, 16)``. The result holds only those pages, in page order.
+            None translates every page.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR
@@ -40,6 +51,9 @@ class SdkConfig:
     source_language: Language | None = None
     target_language: Language = DEFAULT_TARGET_LANGUAGE
     no_cache: bool = False
+    skip_translation: bool = False
+    series: str | None = None
+    pages: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         """Validate settings and reject values with incompatible types."""
@@ -61,3 +75,25 @@ class SdkConfig:
             raise TypeError("target_language must be a Language")
         if not isinstance(self.no_cache, bool):
             raise TypeError("no_cache must be a boolean")
+        if not isinstance(self.skip_translation, bool):
+            raise TypeError("skip_translation must be a boolean")
+        if self.series is not None:
+            if not isinstance(self.series, str):
+                raise TypeError("series must be a string or None")
+            if not self.series.strip():
+                raise ValueError("series must not be blank")
+            if len(self.series.strip()) > SERIES_TITLE_MAX_LENGTH:
+                raise ValueError(
+                    f"series must be at most {SERIES_TITLE_MAX_LENGTH} characters"
+                )
+        if self.pages is not None:
+            if not isinstance(self.pages, tuple) or any(
+                isinstance(page, bool) or not isinstance(page, int) for page in self.pages
+            ):
+                raise TypeError("pages must be a tuple of integers or None")
+            if not self.pages:
+                raise ValueError("pages must not be empty; use None for every page")
+            if any(not 1 <= page <= MAX_PDF_PAGE_COUNT for page in self.pages):
+                raise ValueError(
+                    f"pages must be between 1 and {MAX_PDF_PAGE_COUNT}"
+                )

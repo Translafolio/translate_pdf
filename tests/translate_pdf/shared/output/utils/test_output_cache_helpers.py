@@ -50,6 +50,14 @@ def test_final_pdf_cache_key_settings_and_public_projection(
         {"name": font_file.name, "sha256": hashlib.sha256(font_file.read_bytes()).hexdigest()}
     ]
     assert final_pdf_cache.build_final_pdf_cache_key(source_pdf, config)
+    assert "pages" not in settings
+    page_settings = final_pdf_cache.build_final_pdf_cache_settings(
+        source_pdf, config, (3, 1, 3)
+    )
+    assert page_settings["pages"] == [1, 3]
+    assert final_pdf_cache.build_final_pdf_cache_key(
+        source_pdf, config, (1,)
+    ) != final_pdf_cache.build_final_pdf_cache_key(source_pdf, config)
     missing_font_config = AppConfig(
         text2pdf=config.text2pdf.__class__(font_family=str(tmp_path / "missing.ttf")),
         ocr=config.ocr,
@@ -75,6 +83,25 @@ def test_final_pdf_cache_key_settings_and_public_projection(
     monkeypatch.setattr(final_pdf_cache, "public_settings", lambda value: [])
     with pytest.raises(TypeError, match="must be a mapping"):
         final_pdf_cache.build_final_pdf_cache_settings(source_pdf, config)
+
+
+def test_final_pdf_cache_key_separates_untranslated_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    source_pdf = tmp_path / "input.pdf"
+    source_pdf.write_bytes(pdf_content)
+    monkeypatch.setattr(final_pdf_cache, "load_font_assets", lambda directory: ())
+
+    translated = final_pdf_cache.build_final_pdf_cache_settings(source_pdf, AppConfig())
+    skipped = final_pdf_cache.build_final_pdf_cache_settings(
+        source_pdf, AppConfig(skip_translation=True)
+    )
+
+    assert "skip_translation" not in translated
+    assert skipped == {**translated, "skip_translation": True}
+    assert final_pdf_cache.hash_final_pdf_cache_settings(
+        skipped
+    ) != final_pdf_cache.hash_final_pdf_cache_settings(translated)
 
 
 def test_database_backed_final_pdf_cache_hit_miss_and_validation(

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -945,3 +946,98 @@ def test_resolver_and_font_coverage_error_fallbacks(
     )
     document.close()
 
+
+@pytest.mark.parametrize(("debug_mode", "page_count"), [(False, 1), (True, 3)])
+def test_render_translated_pdf_adds_the_debug_overlay_only_when_enabled(
+    tmp_path: Path, debug_mode: bool, page_count: int
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    document = pymupdf.open()
+    document.new_page(width=200, height=100)
+    document.save(source_pdf)
+    document.close()
+
+    result = render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "result.pdf",
+        _ocr_run(PageMetadata(1, [_metadata("same")])),
+        _translation_run(TranslatedPageMetadata(1, [_translated("same", "same")])),
+        Text2PdfConfig(debug_mode=debug_mode),
+    )
+
+    assert result.page_count == page_count
+    with pymupdf.open(stream=result.content) as rendered:
+        assert bool(rendered[0].get_drawings()) is debug_mode
+        assert ("ocr step" in rendered[0].get_text()) is debug_mode
+
+
+@pytest.mark.parametrize(
+    ("ocr_provider", "measured"),
+    [
+        ("rapidocr", True),
+        ("rapidtess", True),
+        ("llm_ocr", True),
+        ("pymupdf4llm", False),
+    ],
+)
+def test_render_translated_pdf_trusts_only_boxes_measured_by_ocr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ocr_provider: str,
+    measured: bool,
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=200, height=100)
+        document.save(source_pdf)
+    received: list[object] = []
+
+    def capture(*args: object, **kwargs: object) -> dict[str, object]:
+        received.append(kwargs["measured_boxes"])
+        return {}
+
+    monkeypatch.setattr(render_pdf, "render_visual_page", capture)
+
+    render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "result.pdf",
+        replace(
+            _ocr_run(PageMetadata(1, [_metadata("source")])),
+            ocr_provider=ocr_provider,
+        ),
+        _translation_run(
+            TranslatedPageMetadata(1, [_translated("source", "target")])
+        ),
+        Text2PdfConfig(),
+    )
+
+    assert received == [measured]
+
+
+@pytest.mark.parametrize(("redraw_unchanged", "redrawn"), [(False, False), (True, True)])
+def test_render_translated_pdf_redraws_unchanged_text_only_when_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    redraw_unchanged: bool,
+    redrawn: bool,
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=200, height=100)
+        document.save(source_pdf)
+    received: list[str] = []
+    monkeypatch.setattr(
+        render_pdf,
+        "render_visual_page",
+        lambda *args, **kwargs: received.append("redrawn") or {},
+    )
+
+    render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "result.pdf",
+        _ocr_run(PageMetadata(1, [_metadata("same")])),
+        _translation_run(TranslatedPageMetadata(1, [_translated("same", "same")])),
+        Text2PdfConfig(redraw_unchanged=redraw_unchanged),
+    )
+
+    assert bool(received) is redrawn

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..shared.database.utils.document_repository import (
@@ -37,7 +38,14 @@ def run_ocr2pdf_step(
     run_log_path: Path | None = None,
     persist_source_path: bool = True,
     persist_run_path: bool = True,
+    glossary_terms: Sequence[str] = (),
 ) -> Ocr2PdfMetadata:
+    """Extract every page's text and layout, reusing cached pages when allowed.
+
+    ``glossary_terms`` are the series terms in the source language. OCR output
+    has near-misses of them corrected, and the terms are part of the OCR cache
+    key, so a glossary change never reuses pages read without it.
+    """
     input_file = file_context.input_file_path
     validate_pdf(input_file)
     active_run_path = run_path or generate_run_path(file_context.output_path)
@@ -62,6 +70,7 @@ def run_ocr2pdf_step(
     extraction_config_sha256 = hash_ocr_configuration(
         ocr_provider.name,
         ocr_config,
+        glossary_terms,
     )
     output_file = get_output_file_name(
         active_run_path,
@@ -86,6 +95,7 @@ def run_ocr2pdf_step(
         no_cache=no_cache,
         write_artifacts=write_artifacts,
         run_log_path=run_log_path or active_run_path / RUN_LOG_FILE_NAME,
+        glossary_terms=glossary_terms,
     )
 
 

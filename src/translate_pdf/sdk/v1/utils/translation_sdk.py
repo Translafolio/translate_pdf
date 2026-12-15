@@ -1,10 +1,13 @@
 """Synchronous translation entry point for SDK consumers."""
 
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
 
 from translate_pdf.ocr2pdf.model.metadata import Ocr2PdfMetadata
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.ocr2pdf.ocr2pdf import run_ocr2pdf_step
 from translate_pdf.ocr2pdf.providers.ocr_provider_factory import OcrProviderFactory
 from translate_pdf.shared.config.database import DatabaseConfig
@@ -16,15 +19,41 @@ from translate_pdf.shared.database.utils.connection_provider import (
     as_connection_provider,
 )
 from translate_pdf.shared.database.utils.connection_scope import use_connection_provider
+from translate_pdf.shared.database.utils.glossary_repository import (
+    load_glossary_source_terms,
+    load_glossary_terms,
+    save_glossary_term,
+)
+from translate_pdf.shared.database.utils.series_repository import (
+    assign_document_series,
+    list_series,
+)
+from translate_pdf.shared.database.utils.series_repository import (
+    save_series as store_series,
+)
 from translate_pdf.shared.database.utils.text2pdf_repository import save_cached_pdf
 from translate_pdf.shared.file_context.model.file_context import FileContext
+from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
+from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
+from translate_pdf.shared.glossary.utils.glossary_prompt import (
+    hash_glossary,
+    hash_source_terms,
+)
+from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
 from translate_pdf.shared.pdf.model.constant import (
     MAX_PDF_SIZE_BYTES,
     MAX_PDF_SIZE_MIB,
 )
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.page_selection import select_pdf_pages
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
+from translate_pdf.shared.series.model.series_match import SeriesMatch
+from translate_pdf.shared.series.utils.series_match import find_series_by_name
+from translate_pdf.shared.series.utils.series_resolution import (
+    match_series_from_page_text,
+    resolve_document_series,
+)
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.text2pdf import run_text2pdf_step
 from translate_pdf.text2pdf.utils.final_pdf_cache import (
@@ -99,6 +128,11 @@ class TranslationSDK:
             workspace = Path(temporary_directory)
             input_path = self._prepare_input(source_pdf, workspace, file_name)
             validate_pdf(input_path)
+            if self._config.pages is not None:
+                input_path = select_pdf_pages(
+                    input_path, self._config.pages, workspace / "selected"
+                )
+                validate_pdf(input_path)
             run_path = artifact_directory or workspace / "run"
             run_path.mkdir(parents=True, exist_ok=True)
             output_directory = workspace / "output"
@@ -108,18 +142,30 @@ class TranslationSDK:
                 input_file_path=input_path,
                 output_path=output_directory,
             )
-            config_summary = _sdk_config_summary(
-                self._config,
-                file_context.name,
-                write_artifacts,
-            )
-            cache_settings = build_final_pdf_cache_settings(
-                input_path,
-                self._config,
-            )
-            cache_key = hash_final_pdf_cache_settings(cache_settings)
 
             with use_connection_provider(self._connection_provider):
+                series_match = resolve_document_series(input_path, self._config.series)
+                glossary = self._load_glossary(series_match)
+                ocr_terms = self._load_ocr_terms(series_match)
+                config_summary = _sdk_config_summary(
+                    self._config,
+                    file_context.name,
+                    write_artifacts,
+                    series_match,
+                    (len(glossary), len(ocr_terms)),
+                )
+                cache_settings = build_final_pdf_cache_settings(
+                    input_path,
+                    self._config,
+                    self._config.pages,
+                )
+                if glossary or ocr_terms:
+                    # Added only when set, so documents without one keep their keys.
+                    cache_settings["glossary"] = {
+                        "translation": hash_glossary(glossary),
+                        "ocr": hash_source_terms(ocr_terms),
+                    }
+                cache_key = hash_final_pdf_cache_settings(cache_settings)
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)
                     if cached is not None:
@@ -136,8 +182,14 @@ class TranslationSDK:
                     run_path,
                     config_summary,
                     write_artifacts,
+                    ocr_terms,
                 )
-                self._run_translation(ocr_result, run_path, write_artifacts)
+                if series_match is None:
+                    series_match = _match_series_from_logos(ocr_result)
+                    glossary = self._load_glossary(series_match)
+                if series_match is not None:
+                    assign_document_series(ocr_result.document_id, series_match)
+                self._run_translation(ocr_result, run_path, write_artifacts, glossary)
                 rendered_pdf: RenderedPdf | None = None
 
                 def persist_pdf(rendered: RenderedPdf) -> None:
@@ -152,9 +204,13 @@ class TranslationSDK:
                     )
                     rendered_pdf = rendered
 
+                text2pdf_config = self._config.text2pdf
+                if self._config.skip_translation:
+                    # Unchanged pages are normally preserved; draw them to show placement.
+                    text2pdf_config = replace(text2pdf_config, redraw_unchanged=True)
                 run_text2pdf_step(
                     ocr_result.run_id,
-                    self._config.text2pdf,
+                    text2pdf_config,
                     self._config.translation,
                     layout_config=self._config.ocr.llm_ocr,
                     on_rendered_pdf=persist_pdf,
@@ -170,6 +226,72 @@ class TranslationSDK:
                     run_id=ocr_result.run_id,
                     cache_hit=False,
                 )
+
+    def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
+        """Register a series, or add alternative titles to a registered one.
+
+        Aliases help recognize the series from PDF titles and file names, for
+        example ``("ワンピース", "원피스", "航海王")`` for ``One Piece``.
+
+        Raises:
+            ValueError: If the title or an alias is blank or too long.
+        """
+        with use_connection_provider(self._connection_provider):
+            store_series(title, aliases)
+
+    def save_glossary_term(
+        self,
+        series: str,
+        source_language: Language,
+        source_term: str,
+        translations: Mapping[Language, str],
+        kind: GlossaryTermKind = GlossaryTermKind.OTHER,
+    ) -> None:
+        """Store a series term and the translation to use in each target language.
+
+        Translation prompts include the term only on pages where it appears,
+        in documents of that series and source language.
+
+        Args:
+            series: Series title or alias; an unknown series is registered.
+            source_language: Language the term is written in.
+            source_term: The term as printed, such as ``エルバフ``.
+            translations: Translation per target language, such as
+                ``{Language.SPANISH: "Elbaf"}``.
+            kind: What the term names.
+
+        Raises:
+            ValueError: If a value is blank or too long, or a target language is
+                not registered.
+        """
+        with use_connection_provider(self._connection_provider):
+            stored = find_series_by_name(series, list_series()) or store_series(series)
+            save_glossary_term(
+                stored.id,
+                source_language.value,
+                source_term,
+                {language.value: text for language, text in translations.items()},
+                kind,
+            )
+
+    def _load_glossary(self, series_match: SeriesMatch | None) -> tuple[GlossaryTerm, ...]:
+        """Return the series glossary for the configured languages."""
+        if series_match is None or self._config.skip_translation:
+            return ()
+        return load_glossary_terms(
+            series_match.series.id,
+            self._config.source_language or self._config.ocr.ocr_language.value,
+            self._config.target_language,
+        )
+
+    def _load_ocr_terms(self, series_match: SeriesMatch | None) -> tuple[str, ...]:
+        """Return the series terms in the source language, for OCR."""
+        if series_match is None:
+            return ()
+        return load_glossary_source_terms(
+            series_match.series.id,
+            self._config.source_language or self._config.ocr.ocr_language.value,
+        )
 
     def _prepare_input(
         self,
@@ -199,11 +321,13 @@ class TranslationSDK:
         run_path: Path,
         config_summary: dict[str, object],
         write_artifacts: bool,
+        glossary_terms: Sequence[str] = (),
     ) -> Ocr2PdfMetadata:
         """Run OCR and persist its result under the active connection provider."""
         provider = OcrProviderFactory.create(
             self._config.ocr_provider,
             self._config.ocr.llm_ocr,
+            glossary_terms,
         )
         result = run_ocr2pdf_step(
             file_context,
@@ -215,6 +339,7 @@ class TranslationSDK:
             app_config_summary=config_summary,
             persist_source_path=False,
             persist_run_path=False,
+            glossary_terms=glossary_terms,
         )
         if not result.success:
             raise RuntimeError("OCR step failed")
@@ -225,6 +350,7 @@ class TranslationSDK:
         ocr_result: Ocr2PdfMetadata,
         run_path: Path,
         write_artifacts: bool,
+        glossary: Sequence[GlossaryTerm] = (),
     ) -> TranslationMetadata:
         """Run translation for the OCR output and return its persisted metadata."""
         provider = TranslationProviderFactory.create(
@@ -239,13 +365,27 @@ class TranslationSDK:
             no_cache=self._config.no_cache,
             write_artifacts=write_artifacts,
             run_path=run_path,
+            skip_translation=self._config.skip_translation,
+            glossary=glossary,
         )
+
+
+def _match_series_from_logos(ocr_result: Ocr2PdfMetadata) -> SeriesMatch | None:
+    """Identify the series from title logos read by OCR, when nothing else did."""
+    return match_series_from_page_text(
+        span.text
+        for page in ocr_result.data
+        for span in page.text
+        if span.kind is TextRegionKind.LOGO
+    )
 
 
 def _sdk_config_summary(
     config: SdkConfig,
     document_name: str,
     write_artifacts: bool,
+    series_match: SeriesMatch | None = None,
+    glossary_counts: tuple[int, int] = (0, 0),
 ) -> dict[str, object]:
     """Build public run settings for persisted metadata without secrets."""
     def llm_summary(value: LlmConfig | None) -> dict[str, object] | None:
@@ -257,6 +397,16 @@ def _sdk_config_summary(
             "name": document_name,
             "sourceLanguage": config.source_language or config.ocr.ocr_language.value,
             "targetLanguage": config.target_language,
+            "pages": None if config.pages is None else sorted(set(config.pages)),
+        },
+        "series": None
+        if series_match is None
+        else {
+            "title": series_match.series.title,
+            "source": series_match.source.value,
+            "score": round(series_match.score, 4),
+            "glossaryTerms": glossary_counts[0],
+            "ocrTerms": glossary_counts[1],
         },
         "noCache": config.no_cache,
         "writeArtifacts": write_artifacts,
@@ -267,6 +417,7 @@ def _sdk_config_summary(
             "llm": config.ocr.llm_ocr.public_settings,
         },
         "translation": {
+            "skipped": config.skip_translation,
             "provider": config.translation_provider.value,
             **config.translation.public_settings,
         },

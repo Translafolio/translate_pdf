@@ -87,6 +87,8 @@ def _patch_application_run(
     calls: list[str] = []
     run_path = tmp_path / "run"
     run_path.mkdir()
+    # Keep these runs independent of the documents selected for local use.
+    monkeypatch.setattr(application, "DOCUMENTS", ["input"])
     monkeypatch.setattr(application, "generate_run_path", lambda _: run_path)
     monkeypatch.setattr(application, "configure_logging", lambda *args: None)
     monkeypatch.setattr(
@@ -95,7 +97,7 @@ def _patch_application_run(
         lambda *args, **kwargs: SimpleNamespace(input_file_path=tmp_path / "input.pdf"),
     )
     monkeypatch.setattr(application, "_build_sdk_config", lambda key: object())
-    monkeypatch.setattr(application, "_summarize_sdk_config", lambda config: {})
+    monkeypatch.setattr(application, "_summarize_sdk_config", lambda *args: {})
     monkeypatch.setattr(application, "write_initial_run_metadata", lambda *args: None)
     monkeypatch.setattr(application, "write_failed_run_metadata", lambda *args: calls.append("failed"))
     monkeypatch.setattr(application, "write_cached_run_metadata", lambda *args: calls.append("cached"))
@@ -182,6 +184,21 @@ def test_run_application_handles_translation_errors(
     assert calls == []
 
 
+def test_run_application_rejects_an_empty_document_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(application, "DOCUMENTS", [])
+    monkeypatch.setattr(
+        application,
+        "_build_sdk_config",
+        lambda key: pytest.fail("nothing to configure without documents"),
+    )
+
+    assert application._run_application(
+        DatabaseConfig("host", 5432, "db", "user", "secret"), None
+    ) == 1
+
+
 def test_run_application_handles_export_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -212,11 +229,45 @@ def test_database_connection_failure_reasons(
     assert application._database_connection_failure_reason(error) == expected
 
 
+def test_main_keeps_the_committed_default_settings() -> None:
+    """Fail when local experiment settings are left in main.py.
+
+    Change these values here only when the shipped defaults change on purpose.
+    """
+    assert application.DOCUMENTS == ["DOCUMENT_NAME"]
+    assert application.SERIES is None
+    assert application.PAGES is None
+    assert application.INPUT_DIRECTORY == Path("data/assets/input")
+    assert application.OUTPUT_DIRECTORY == Path("data/assets/output")
+    assert application.SOURCE_LANGUAGE is application.Language.JAPANESE
+    assert application.TARGET_LANGUAGE is application.Language.ENGLISH
+    assert application.NO_CACHE is False
+    assert application.WRITE_ARTIFACTS is True
+    assert application.DEBUG_MODE is False
+    assert application.SKIP_TRANSLATION is False
+    assert application.OCR_PROVIDER is application.OcrProviderType.LLM_OCR
+    assert application.OCR_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.OCR_DPI is application.OCRDpi.MEDIUM
+    assert application.OCR_MAX_WORKERS == 8
+    assert (
+        application.TRANSLATION_PROVIDER is application.TranslationProviderType.LITELLM
+    )
+    assert application.TRANSLATION_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.LETTERING_MODEL is application.LlmModel.OPENAI_GPT_6_LUNA
+    assert application.FONTS_DIRECTORY == Path("fonts")
+    assert application.PRESERVE_STYLE is True
+    assert application.RUN_END2END is False
+    assert application.END2END_CASES is None
+    assert application.END2END_REPETITIONS == 1
+    assert application.END2END_MINIMUM_SCORE == 90
+    assert application.END2END_MAXIMUM_DROP == 2
+
+
 def test_sdk_config_builder_and_public_summary() -> None:
     config = application._build_sdk_config("secret")
-    summary = application._summarize_sdk_config(config)
+    summary = application._summarize_sdk_config(config, "report")
 
-    assert summary["document"]["name"] == application.DOCUMENT_NAME
+    assert summary["document"]["name"] == "report"
     assert "secret" not in str(summary)
     assert application._build_sdk_config("").translation.api_key is None
 

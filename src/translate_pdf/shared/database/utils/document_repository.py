@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import fields
 from datetime import datetime
 from math import isfinite
@@ -10,8 +11,13 @@ from typing import cast
 import pymupdf
 
 from ....ocr2pdf.model.constant import (
+    DETECTED_BOX_SETTINGS,
+    EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_GLOSSARY_MAX_TERMS,
+    LLM_OCR_GLOSSARY_PROMPT,
+    LLM_OCR_REREAD_SETTINGS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
 )
@@ -24,6 +30,7 @@ from ....ocr2pdf.utils.text_region_kind import (
     serialize_text_region_kind,
 )
 from ...config.database import open_connection
+from ...glossary.model.constant import GLOSSARY_CORRECTION_SETTINGS
 from ...image.model.constant import LLM_IMAGE_SETTINGS
 from ...model.document import Document
 from ...model.extraction_quality import ExtractionQuality
@@ -49,7 +56,11 @@ def get_pdf_page_count(file_path: Path) -> int:
         return document.page_count
 
 
-def hash_ocr_configuration(provider_name: str, ocr_config: OCRConfig) -> bytes:
+def hash_ocr_configuration(
+    provider_name: str,
+    ocr_config: OCRConfig,
+    glossary_terms: Sequence[str] = (),
+) -> bytes:
     config_payload: dict[str, object] = {
         field.name: getattr(ocr_config, field.name)
         for field in fields(ocr_config)
@@ -70,7 +81,23 @@ def hash_ocr_configuration(provider_name: str, ocr_config: OCRConfig) -> bytes:
             LLM_OCR_BAND_USER_PROMPT,
         ]
         config_payload["page_bands"] = LLM_OCR_BAND_SETTINGS
+        config_payload["detected_boxes"] = DETECTED_BOX_SETTINGS
         config_payload["response_format"] = build_llm_ocr_response_format()
+        config_payload["reread"] = {
+            **LLM_OCR_REREAD_SETTINGS,
+            "expected_scripts": EXPECTED_SCRIPTS_BY_OCR_CODE,
+        }
+    terms = sorted({term.strip() for term in glossary_terms if term.strip()})
+    if terms:
+        # Added only when set, so OCR without a glossary keeps its cache keys.
+        glossary_payload: dict[str, object] = {
+            "terms": terms,
+            "correction": GLOSSARY_CORRECTION_SETTINGS,
+        }
+        if provider_name == OcrProviderType.LLM_OCR:
+            glossary_payload["prompt"] = LLM_OCR_GLOSSARY_PROMPT
+            glossary_payload["max_terms"] = LLM_OCR_GLOSSARY_MAX_TERMS
+        config_payload["glossary"] = glossary_payload
     payload = json.dumps(
         {
             "cacheVersion": OCR_CACHE_VERSION,

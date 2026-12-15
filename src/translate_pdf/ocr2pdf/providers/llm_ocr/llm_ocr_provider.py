@@ -1,9 +1,12 @@
+import json
 import logging
 from collections.abc import Generator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pymupdf
 from litellm import ModelResponse
+from litellm.exceptions import APIError
 
 from ....shared.image.utils.llm_image import (
     llm_image_part,
@@ -12,7 +15,13 @@ from ....shared.image.utils.llm_image import (
 from ....shared.litellm.utils.completion import complete
 from ...model.constant import (
     LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_GLOSSARY_MAX_TERMS,
+    LLM_OCR_GLOSSARY_PROMPT,
     LLM_OCR_MAX_RESPONSE_ATTEMPTS,
+    LLM_OCR_REREAD_DPI,
+    LLM_OCR_REREAD_MARGIN_RATIO,
+    LLM_OCR_REREAD_MAX_REGIONS,
+    LLM_OCR_REREAD_PROMPT,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
 )
@@ -21,12 +30,21 @@ from ...model.llm_ocr_response_error import LlmOcrResponseError
 from ...model.metadata import BoundingBox, TextMetadata
 from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
+from ...model.suspicious_read_reason import SuspiciousReadReason
+from ...utils.detected_boxes import snap_to_detected_lines
 from ...utils.llm_ocr_response import (
+    build_llm_ocr_region_response_format,
     build_llm_ocr_response_format,
+    parse_llm_ocr_region_response,
     parse_llm_ocr_response,
 )
 from ...utils.page_bands import merge_band_spans, page_bands
 from ...utils.pdf_runtime import pdf_runtime
+from ...utils.suspicious_reads import (
+    contains_name,
+    find_read_issue,
+    is_expected_script_reading,
+)
 from ..ocr_provider import OcrProvider
 from ..rapidocr.rapidocr_provider import RapidOCRProvider
 
@@ -34,10 +52,31 @@ logger = logging.getLogger(__name__)
 
 
 class LlmOcrProvider(OcrProvider):
-    """Read pages serially, with fresh messages and one image per request."""
+    """Read pages serially, with fresh messages and one image per request.
 
-    def __init__(self, config: LlmOcrConfig) -> None:
+    ``glossary_terms`` are series names offered to the model as spelling hints.
+    Regions whose reading looks wrong are read again from a zoomed crop.
+    """
+
+    def __init__(
+        self,
+        config: LlmOcrConfig,
+        glossary_terms: Sequence[str] = (),
+    ) -> None:
         self._config = config
+        terms = tuple(dict.fromkeys(term.strip() for term in glossary_terms if term.strip()))
+        self._glossary_terms = terms[:LLM_OCR_GLOSSARY_MAX_TERMS]
+        self._glossary_hint = (
+            LLM_OCR_GLOSSARY_PROMPT.format(
+                terms=json.dumps(
+                    terms[:LLM_OCR_GLOSSARY_MAX_TERMS],
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+            if terms
+            else ""
+        )
 
     @property
     def name(self) -> str:
@@ -156,13 +195,162 @@ class LlmOcrProvider(OcrProvider):
                 ocr_attempted=fallback.ocr_attempted,
                 native_fallback=fallback.native_fallback,
             )
-        metadata = merge_band_spans(page_bounds, bands, band_spans)
+        metadata = self._reread_suspicious_regions(
+            page,
+            page_number,
+            ocr_config,
+            self._measure_boxes(
+                page,
+                page_number,
+                ocr_config,
+                merge_band_spans(page_bounds, bands, band_spans),
+            ),
+        )
         return OcrResult(
             page_number=page_number,
             text=_build_page_text(metadata),
             metadata=metadata,
             ocr_attempted=True,
         )
+
+    @staticmethod
+    def _measure_boxes(
+        page: pymupdf.Page,
+        page_number: int,
+        ocr_config: OCRConfig,
+        metadata: list[TextMetadata],
+    ) -> list[TextMetadata]:
+        """Keep the model's text and take positions from a text detector."""
+        if not metadata:
+            return metadata
+        try:
+            with pdf_runtime():
+                lines = RapidOCRProvider().detect_lines(page, ocr_config)
+        except (
+            AssertionError,
+            ImportError,
+            IndexError,
+            KeyError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as error:
+            logger.warning(
+                "LLM OCR box measurement failed page: %s error_type: %s; "
+                "keeping the model boxes",
+                page_number,
+                type(error).__name__,
+            )
+            return metadata
+        return snap_to_detected_lines(metadata, lines)
+
+    def _reread_suspicious_regions(
+        self,
+        page: pymupdf.Page,
+        page_number: int,
+        ocr_config: OCRConfig,
+        metadata: list[TextMetadata],
+    ) -> list[TextMetadata]:
+        """Read flagged regions again from a zoomed crop; keep better readings."""
+        ocr_code = ocr_config.ocr_language.ocr_code
+        flagged = [
+            (index, reason)
+            for index, span in enumerate(metadata)
+            if (reason := _read_issue(span, ocr_code, self._glossary_terms)) is not None
+        ]
+        if len(flagged) > LLM_OCR_REREAD_MAX_REGIONS:
+            logger.warning(
+                "LLM OCR re-read limited page: %s flagged_regions: %s re_read: %s",
+                page_number,
+                len(flagged),
+                LLM_OCR_REREAD_MAX_REGIONS,
+            )
+        result = list(metadata)
+        for index, reason in flagged[:LLM_OCR_REREAD_MAX_REGIONS]:
+            span = metadata[index]
+            try:
+                text = self._read_region(
+                    page,
+                    span.bounding_box,
+                    ocr_code,
+                    # A name read into a sound effect is checked without the hints.
+                    use_hints=reason is not SuspiciousReadReason.NAME_IN_SOUND_EFFECT,
+                )
+            except (
+                APIError,
+                LlmOcrResponseError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+                pymupdf.mupdf.FzErrorBase,
+            ) as error:
+                logger.warning(
+                    "LLM OCR re-read failed page: %s region: %s reason: %s error_type: %s",
+                    page_number,
+                    index,
+                    reason.value,
+                    type(error).__name__,
+                )
+                continue
+            candidate = replace(span, text=text)
+            accepted = _is_better_reading(span, candidate, reason, ocr_code)
+            if accepted:
+                result[index] = candidate
+            logger.info(
+                "LLM OCR region re-read page: %s region: %s reason: %s accepted: %s",
+                page_number,
+                index,
+                reason.value,
+                accepted,
+            )
+        return result
+
+    def _read_region(
+        self,
+        page: pymupdf.Page,
+        box: BoundingBox,
+        ocr_code: str,
+        *,
+        use_hints: bool = True,
+    ) -> str:
+        margin = max(box.width, box.height) * LLM_OCR_REREAD_MARGIN_RATIO
+        with pdf_runtime():
+            clip = pymupdf.Rect(
+                box.x - margin,
+                box.y - margin,
+                box.x + box.width + margin,
+                box.y + box.height + margin,
+            ) & page.rect
+            if clip.is_empty:
+                raise ValueError("Re-read region lies outside the page")
+            image_url = render_llm_page_image(
+                page, LLM_OCR_REREAD_DPI, model=self._config.model, clip=clip
+            )
+        response = complete(
+            self._config,
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": LLM_OCR_REREAD_PROMPT.format(language=ocr_code)
+                            + (self._glossary_hint if use_hints else ""),
+                        },
+                        llm_image_part(image_url, self._config.model),
+                    ],
+                },
+            ],
+            response_format=build_llm_ocr_region_response_format(),
+            disable_thinking=True,
+        )
+        content = _response_content(response)
+        try:
+            return parse_llm_ocr_region_response(content)
+        except (TypeError, ValueError) as error:
+            raise LlmOcrResponseError(str(error)) from error
 
     @staticmethod
     def _render_page_image(
@@ -246,7 +434,7 @@ class LlmOcrProvider(OcrProvider):
                     "content": [
                         {
                             "type": "text",
-                            "text": request_prompt + correction,
+                            "text": request_prompt + self._glossary_hint + correction,
                         },
                         llm_image_part(image_url, self._config.model),
                     ],
@@ -257,10 +445,56 @@ class LlmOcrProvider(OcrProvider):
         )
 
 
+def _read_issue(
+    span: TextMetadata,
+    ocr_code: str,
+    names: Sequence[str],
+) -> SuspiciousReadReason | None:
+    if contains_name(span, names):
+        return SuspiciousReadReason.NAME_IN_SOUND_EFFECT
+    return find_read_issue(span, ocr_code)
+
+
+def _is_better_reading(
+    original: TextMetadata,
+    candidate: TextMetadata,
+    reason: SuspiciousReadReason,
+    ocr_code: str,
+) -> bool:
+    """Accept a re-read that passes the checks, or reads more of a partial one.
+
+    For a sound effect read as a name, the reading made without hints wins
+    only when it is written in the language's own script; otherwise the
+    original is kept.
+    """
+    if not candidate.text.strip():
+        return False
+    if reason is SuspiciousReadReason.NAME_IN_SOUND_EFFECT:
+        return candidate.text.strip() != original.text.strip() and (
+            is_expected_script_reading(candidate.text, ocr_code)
+        )
+    issue = find_read_issue(candidate, ocr_code)
+    if issue is None:
+        return True
+    return (
+        reason is SuspiciousReadReason.PARTIAL_READ
+        and issue is SuspiciousReadReason.PARTIAL_READ
+        and len(candidate.text.strip()) > len(original.text.strip())
+    )
+
+
 def _parse_image_response(
     response: ModelResponse,
     page_bounds: BoundingBox,
 ) -> list[TextMetadata]:
+    content = _response_content(response)
+    try:
+        return parse_llm_ocr_response(content, page_bounds)
+    except (TypeError, ValueError) as error:
+        raise LlmOcrResponseError(str(error)) from error
+
+
+def _response_content(response: ModelResponse) -> str:
     if not response.choices:
         raise LlmOcrResponseError("model returned no choices")
     choice = response.choices[0]
@@ -275,10 +509,7 @@ def _parse_image_response(
     content = choice.message.content
     if not isinstance(content, str) or not content.strip():
         raise LlmOcrResponseError("model returned no final answer")
-    try:
-        return parse_llm_ocr_response(content, page_bounds)
-    except (TypeError, ValueError) as error:
-        raise LlmOcrResponseError(str(error)) from error
+    return content
 
 
 def _build_page_text(metadata: list[TextMetadata]) -> str:

@@ -11,6 +11,9 @@ from translate_pdf.ocr2pdf.providers.pymupdf4llm import (
 from translate_pdf.ocr2pdf.providers.pymupdf4llm.py_mu_pdf4llm_provider import (
     PyMuPDF4LLMProvider,
 )
+from translate_pdf.ocr2pdf.providers.rapidocr import (
+    rapidocr_provider as rapid_module,
+)
 from translate_pdf.ocr2pdf.providers.rapidocr.rapidocr_provider import RapidOCRProvider
 from translate_pdf.ocr2pdf.providers.rapidtess.rapidtess_provider import (
     RapidTessProvider,
@@ -201,15 +204,22 @@ def test_rapid_ocr_skips_tesseract_and_provider_names_are_specific(
     assert provider._requires_tesseract is False
     assert provider._ocr_module_name.endswith("rapidocr_api")
     calls: list[str] = []
-    adapter = SimpleNamespace(exec_ocr=lambda page, **kwargs: calls.append("called"))
-    monkeypatch.setattr(provider_module, "import_module", lambda _: adapter)
+    adapter = SimpleNamespace(
+        rapidocr_backend="rapidocr",
+        full_ocr=lambda image, language=None: [],
+        exec_ocr_full=lambda page, full_ocr, **kwargs: calls.append("called"),
+    )
+    monkeypatch.setattr(rapid_module, "import_module", lambda _: adapter)
     monkeypatch.setattr(
         provider_module.pymupdf,
         "get_tessdata",
         lambda: pytest.fail("RapidOCR must not use Tesseract data"),
     )
     provider._run_configured_ocr(
-        FakePage(), dpi=150, language=Language.JAPANESE, keep_ocr_text=True
+        SimpleNamespace(rect=None),
+        dpi=150,
+        language=Language.JAPANESE,
+        keep_ocr_text=True,
     )
     assert calls == ["called"]
 
@@ -217,6 +227,21 @@ def test_rapid_ocr_skips_tesseract_and_provider_names_are_specific(
     assert tess.name == "rapidtess"
     assert tess._ocr_module_name.endswith("rapidtess_api")
     assert tess._requires_tesseract
+
+
+def test_adapter_runs_without_tesseract_data_when_not_required(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    adapter = SimpleNamespace(exec_ocr=lambda page, **kwargs: calls.append("called"))
+    monkeypatch.setattr(provider_module, "import_module", lambda _: adapter)
+    monkeypatch.setattr(PyMuPDF4LLMProvider, "_requires_tesseract", False)
+
+    PyMuPDF4LLMProvider()._run_configured_ocr(
+        FakePage(), dpi=150, language=Language.JAPANESE, keep_ocr_text=False
+    )
+
+    assert calls == ["called"]
 
 
 def test_layout_api_is_imported_once_and_cached(monkeypatch: pytest.MonkeyPatch) -> None:

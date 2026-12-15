@@ -29,6 +29,8 @@ class AppConfig:
     )
     source_language: Language | None = None
     target_language: Language = DEFAULT_TARGET_LANGUAGE
+    # The benchmark scores translations, so it never skips them.
+    skip_translation: bool = False
     end2end: End2EndConfig = field(default_factory=End2EndConfig)
 
     @classmethod

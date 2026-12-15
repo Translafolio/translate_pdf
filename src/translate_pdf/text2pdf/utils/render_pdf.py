@@ -22,6 +22,7 @@ from ...translate.model.translation_provider_config import TranslationProviderCo
 from ..model.constant import (
     DEFAULT_FONT_FAMILY_FALLBACKS,
     DEFAULT_FONT_SIZE,
+    MEASURED_OCR_PROVIDERS,
     PDF_POINTS_PER_REM,
 )
 from ..model.font_asset import FontAsset
@@ -33,6 +34,7 @@ from ..model.text2pdf_config import Text2PdfConfig
 from ..model.text2pdf_error import Text2PdfError
 from ..model.text_line import TextLine
 from ..model.vertical_bounds import VerticalBounds
+from .debug_overlay import draw_debug_overlay
 from .error_details import describe_text2pdf_error
 from .font_assets import load_font_assets
 from .font_evaluator import evaluate_page_fonts, resolve_font_llm_config
@@ -90,7 +92,9 @@ def render_translated_pdf(
     )
 
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
+    measured_boxes = ocr_metadata.ocr_provider in MEASURED_OCR_PROVIDERS
     current_page: int | None = None
+    page_plans: dict[int, dict[str, object]] = {}
     phase = "open source PDF"
     try:
         with pymupdf.open(source_pdf) as document:
@@ -112,13 +116,18 @@ def render_translated_pdf(
                     active_llm,
                     document_type,
                     layout_cache_enabled,
+                    measured_boxes=measured_boxes,
                 )
+                page_plans[page_number] = plan
                 if on_page_plan is not None:
                     phase = "persist page plan"
                 _persist_page_plan(
                     page_number, plan, on_page_plan, unchanged=unchanged
                 )
             current_page = None
+            if config.debug_mode:
+                phase = "draw debug overlay"
+                draw_debug_overlay(document, source_pdf, ocr_pages, page_plans)
             phase = "serialize PDF"
             result = RenderedPdf(
                 content=document.tobytes(garbage=4, deflate=True),
@@ -148,6 +157,8 @@ def _build_page_plan(
     active_llm: LlmConfig,
     document_type: DocumentType,
     layout_cache_enabled: bool,
+    *,
+    measured_boxes: bool = False,
 ) -> tuple[dict[str, object], bool, tuple[FontAsset, ...] | None]:
     if _can_preserve_page(ocr_page, translated_page, config):
         return _unchanged_page_plan(active_llm, document_type), True, font_assets
@@ -166,6 +177,7 @@ def _build_page_plan(
         active_llm,
         document_type,
         layout_cache_enabled,
+        measured_boxes=measured_boxes,
     )
     return plan, False, loaded_assets
 
@@ -252,7 +264,8 @@ def _can_preserve_page(
     config: Text2PdfConfig,
 ) -> bool:
     return (
-        config.font_family is None
+        not config.redraw_unchanged
+        and config.font_family is None
         and config.font_size is None
         and config.preserve_style
         and all(
@@ -303,6 +316,8 @@ def _render_changed_page(
     active_llm: LlmConfig,
     document_type: DocumentType,
     layout_cache_enabled: bool,
+    *,
+    measured_boxes: bool = False,
 ) -> dict[str, object]:
     if document_type.uses_visual_layout:
         plan = render_visual_page(
@@ -314,6 +329,7 @@ def _render_changed_page(
             document_type,
             active_llm,
             layout_cache_enabled=layout_cache_enabled,
+            measured_boxes=measured_boxes,
         )
     else:
         plan = _render_page(

@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Sequence
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -10,8 +11,11 @@ from typing import Protocol
 import pymupdf
 
 from ...ocr2pdf.model.constant import (
+    EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
+    LLM_OCR_GLOSSARY_PROMPT,
+    LLM_OCR_REREAD_SETTINGS,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
 )
@@ -20,10 +24,15 @@ from ...ocr2pdf.model.ocr_provider_type import OcrProviderType
 from ...shared.database.utils.document_repository import sha256_file
 from ...shared.database.utils.text2pdf_repository import get_cached_pdf, save_cached_pdf
 from ...shared.document.model.document_type import DocumentType
+from ...shared.glossary.model.constant import (
+    GLOSSARY_CORRECTION_SETTINGS,
+    GLOSSARY_PROMPT,
+)
 from ...shared.image.model.constant import LLM_IMAGE_SETTINGS
 from ...shared.litellm.model.llm_config import LlmConfig
 from ...shared.output.model.constant import DOCUMENTS_DIRECTORY
 from ...shared.pdf.utils.validation import validate_pdf
+from ...shared.prompt_guard.model.constant import PROMPT_GUARD_SETTINGS
 from ...translate.model.constant import TRANSLATION_PROMPT_VERSION
 from ...translate.model.translation_provider_config import TranslationProviderConfig
 from ...translate.model.translation_provider_type import TranslationProviderType
@@ -63,18 +72,28 @@ class FinalPdfConfig(Protocol):
     @property
     def target_language(self) -> str: ...
 
+    @property
+    def skip_translation(self) -> bool: ...
 
-def build_final_pdf_cache_key(source_pdf: Path, config: FinalPdfConfig) -> str:
+
+def build_final_pdf_cache_key(
+    source_pdf: Path,
+    config: FinalPdfConfig,
+    pages: Sequence[int] | None = None,
+) -> str:
     """Fingerprint every output dependency, without credentials or run locations."""
     validate_pdf(source_pdf)
     return hash_final_pdf_cache_settings(
-        build_final_pdf_cache_settings(source_pdf, config)
+        build_final_pdf_cache_settings(source_pdf, config, pages)
     )
 
 
 def build_final_pdf_cache_settings(
-    source_pdf: Path, config: FinalPdfConfig
+    source_pdf: Path,
+    config: FinalPdfConfig,
+    pages: Sequence[int] | None = None,
 ) -> dict[str, object]:
+    """Return the cache settings; ``pages`` marks a translation of some pages."""
     font_paths = {
         asset.path.resolve()
         for asset in load_font_assets(config.text2pdf.fonts_directory)
@@ -112,8 +131,24 @@ def build_final_pdf_cache_settings(
             LAYOUT_PROMPT,
         ],
     }
+    if config.skip_translation:
+        # Added only when set, so translated documents keep their existing keys.
+        settings["skip_translation"] = True
+    if pages is not None:
+        # Added only when set, so whole-document translations keep their keys.
+        settings["pages"] = sorted(set(pages))
     settings["image_processing"] = dict(LLM_IMAGE_SETTINGS)
     settings["ocr_page_bands"] = dict(LLM_OCR_BAND_SETTINGS)
+    settings["ocr_reread"] = {
+        **LLM_OCR_REREAD_SETTINGS,
+        "expected_scripts": EXPECTED_SCRIPTS_BY_OCR_CODE,
+    }
+    settings["prompt_guard"] = PROMPT_GUARD_SETTINGS
+    settings["glossary_rules"] = {
+        "ocr_prompt": LLM_OCR_GLOSSARY_PROMPT,
+        "translation_prompt": GLOSSARY_PROMPT,
+        "correction": GLOSSARY_CORRECTION_SETTINGS,
+    }
     return settings
 
 
