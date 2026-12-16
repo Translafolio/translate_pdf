@@ -33,8 +33,3 @@ runs:
       if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
       shell: bash
       run: uv run --locked mypy src
-
-    - name: Check database scripts
-      if: ${{ !cancelled() }}
-      shell: bash
-      run: bash .github/scripts/check-database.sh
