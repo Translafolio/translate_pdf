@@ -122,6 +122,30 @@ jobs:
             dist/*.whl
             dist/translate-pdf-source.zip
 
+      - name: Keep the wheel for PyPI
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  # A separate job, so only the upload can request a PyPI token. PyPI trusts this
+  # workflow file and the pypi environment (Trusted Publishing), so no secret is stored.
+  publish-pypi:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: wheel
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
   # main gets the stable version commit that develop lacks. It is merged back, and
   # develop then starts the next beta cycle, because only main holds stable
   # versions: 1.2.2 on main gives 1.2.3b1 on develop.
