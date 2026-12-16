@@ -5,10 +5,20 @@
 #   beta               beta-release.yml: pick a beta number that is not released yet
 #   pull-request       pull-request-develop.yml: bump the version and check it
 #   differs-from-main  pull-request-build.yml: the version must change
+#   push REF           push HEAD to origin as REF, such as HEAD:refs/heads/main
 #
+# The workflows check out without keeping credentials in .git/config. Steps that
+# fetch or push set GIT_TOKEN, which is given to git here, for this script only.
 # The job conditions of release.yml and beta-release.yml match the messages of the
 # version commits made here.
 set -eo pipefail
+
+# Authenticate git through the environment, so no credential is written to disk.
+if [[ -n "$GIT_TOKEN" ]]; then
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader"
+  export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
+fi
 
 # project.version of the pyproject.toml given on stdin.
 read_version() {
@@ -224,6 +234,14 @@ differs_from_main() {
   fi
 }
 
+push() {
+  if [[ -z "$1" ]]; then
+    echo "Usage: version.sh push REF" >&2
+    exit 2
+  fi
+  git push origin "$1"
+}
+
 main() {
   case "$1" in
     stable) stable ;;
@@ -231,6 +249,7 @@ main() {
     beta) beta ;;
     pull-request) pull_request ;;
     differs-from-main) differs_from_main ;;
+    push) push "$2" ;;
     *)
       echo "Unknown command: $1" >&2
       exit 2
