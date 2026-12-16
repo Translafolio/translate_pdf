@@ -3,7 +3,6 @@
 #   stable             release.yml: drop the pre-release suffix and check the tag
 #   sync-develop       release.yml: merge main into develop and start the next beta
 #   beta               beta-release.yml: pick a beta number that is not released yet
-#   alpha              alpha-release.yml: name the alpha of a side branch
 #   pull-request       pull-request-develop.yml: bump the version and check it
 #   differs-from-main  pull-request-build.yml: the version must change
 #
@@ -166,28 +165,6 @@ beta() {
   output sha "$(git rev-parse HEAD)"
 }
 
-# The alpha belongs to the release this branch is heading for, worked out as on
-# pull requests to develop, unless develop already has an open pre-release that is
-# as high. The run number makes each push unique: 1.3.0a57 sorts before the
-# 1.3.0b1 that follows on develop and 1.3.0 on main.
-# Needs BRANCH and GITHUB_RUN_NUMBER.
-alpha() {
-  local main_version develop_version release version
-  git fetch --no-tags origin main develop
-  main_version="$(git show origin/main:pyproject.toml | read_version)"
-  develop_version="$(git show origin/develop:pyproject.toml | read_version)"
-
-  release="$(branch_target "$BRANCH" "$main_version")"
-  if [[ "$develop_version" == *[a-zA-Z]* ]] \
-    && [[ ! "$(release_key "$develop_version")" < "$(release_key "$release")" ]]; then
-    release="${develop_version%%[a-zA-Z]*}"
-  fi
-
-  version="${release}a${GITHUB_RUN_NUMBER}"
-  uv version "$version" --no-sync
-  output version "$version"
-}
-
 # A major release is not a branch type: bump it by hand with
 # 'uv version --major ...' and it is kept. A pre-release of an equal or higher
 # level is already open, so then only the pre-release number moves:
@@ -252,7 +229,6 @@ main() {
     stable) stable ;;
     sync-develop) sync_develop ;;
     beta) beta ;;
-    alpha) alpha ;;
     pull-request) pull_request ;;
     differs-from-main) differs_from_main ;;
     *)
