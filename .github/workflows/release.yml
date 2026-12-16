@@ -1,32 +1,38 @@
 name: Build and release
 
+# A run that failed partway can be re-run, or started again from the Actions tab:
+# it releases the latest main and reuses the version commit and tag already there.
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+# Releases run one at a time, so two cannot change main or develop together.
+concurrency:
+  group: release
+
 jobs:
   release:
+    # The stable version commit pushed below must not start another release.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      !startsWith(github.event.head_commit.message, 'chore: set stable version ')
     runs-on: ubuntu-latest
     steps:
       # Set the VERSION_BUMP_TOKEN secret to a personal access token when main is
       # protected, so the stable version commit can be pushed to it.
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The latest main, not the commit that started this run: a re-run then
+          # finds a version commit that an earlier attempt already pushed.
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
-
-      - name: Scan repository for leaked secrets
-        run: |
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE:/repo" \
-            --workdir /repo \
-            ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git --redact --exit-code 1
 
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -37,69 +43,10 @@ jobs:
       # only after every check passes, just before the release is created.
       - name: Set stable version
         id: stable
-        run: |
-          CHANGED=false
-          # --bump stable only succeeds when the version is a pre-release.
-          if uv version --bump stable --dry-run --short >/dev/null 2>&1; then
-            uv version --bump stable --no-sync
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pyproject.toml uv.lock
-            # [skip ci]: a push with VERSION_BUMP_TOKEN starts this workflow again, and
-            # that second run would fail because the release tag already exists.
-            git commit -m "chore: set stable version $(uv version --short --frozen) [skip ci]"
-            CHANGED=true
-          fi
-          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/version.sh stable
 
-      - name: Read package version
-        id: package
-        run: |
-          VERSION="$(uv version --short)"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Check release version is new
-        env:
-          RELEASE_TAG: ${{ steps.package.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.package.outputs.version }}
-        run: |
-          git fetch --force --tags origin
-          EXISTING_TAGS="$(git tag --list "$RELEASE_TAG" "${RELEASE_TAG}-*" "${RELEASE_TAG}+*")"
-          if [[ -n "$EXISTING_TAGS" ]]; then
-            echo "::error::Version ${RELEASE_VERSION} already has a release tag. Bump project.version in pyproject.toml."
-            exit 1
-          fi
-
-      - name: Install project and development dependencies
-        id: dependencies
-        run: uv sync --locked --group dev
-
-      - name: Check coverage
-        run: uv run --locked pytest --cov=translate_pdf --cov-branch --cov-fail-under=100
-
-      - name: Check Ruff
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: uv run --locked ruff check .
-
-      - name: Check mypy
-        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
-        run: uv run --locked mypy src
-
-      - name: Ensure release tag points to this commit
-        env:
-          RELEASE_TAG: ${{ steps.package.outputs.tag }}
-          RELEASE_SHA: ${{ steps.stable.outputs.sha }}
-        run: |
-          git fetch --force --tags origin
-          if git show-ref --verify --quiet "refs/tags/${RELEASE_TAG}"; then
-            EXISTING_COMMIT="$(git rev-list -n 1 "$RELEASE_TAG")"
-            if [[ "$EXISTING_COMMIT" != "$RELEASE_SHA" ]]; then
-              echo "::error::${RELEASE_TAG} already points to ${EXISTING_COMMIT}; bump project.version before releasing another commit."
-              exit 1
-            fi
-          fi
+      - name: Run checks
+        uses: ./.github/actions/checks
 
       - name: Build wheel
         run: uv build --wheel --out-dir dist
@@ -109,42 +56,18 @@ jobs:
 
       - name: Push stable version to main
         if: steps.stable.outputs.changed == 'true'
-        run: git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+        run: git push origin HEAD:refs/heads/main
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          tag_name: ${{ steps.package.outputs.tag }}
+          tag_name: ${{ steps.stable.outputs.tag }}
           target_commitish: ${{ steps.stable.outputs.sha }}
-          name: translate-pdf ${{ steps.package.outputs.version }}
+          name: translate-pdf ${{ steps.stable.outputs.version }}
           generate_release_notes: true
           files: |
             dist/*.whl
             dist/translate-pdf-source.zip
-
-      - name: Keep the wheel for PyPI
-        uses: actions/upload-artifact@v7
-        with:
-          name: wheel
-          path: dist/*.whl
-
-  # A separate job, so only the upload can request a PyPI token. PyPI trusts this
-  # workflow file and the pypi environment (Trusted Publishing), so no secret is stored.
-  publish-pypi:
-    needs: release
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - name: Download the wheel
-        uses: actions/download-artifact@v8
-        with:
-          name: wheel
-          path: dist
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   # main gets the stable version commit that develop lacks. It is merged back, and
   # develop then starts the next beta cycle, because only main holds stable
@@ -154,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out develop
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: develop
           fetch-depth: 0
@@ -166,44 +89,4 @@ jobs:
           python-version: "3.14"
 
       - name: Merge main into develop and start the next beta version
-        run: |
-          read_version() {
-            python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'
-          }
-          release_key() {
-            local release="${1%%[a-zA-Z]*}" major minor patch
-            IFS=. read -r major minor patch <<< "$release"
-            printf '%05d%05d%05d' "$major" "$minor" "$patch"
-          }
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --no-tags origin main
-          DEVELOP_VERSION="$(uv version --short --no-sync)"
-          MAIN_VERSION="$(git show FETCH_HEAD:pyproject.toml | read_version)"
-
-          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            # When both branches moved, both may have changed the version line.
-            # Giving develop main's version first lets that line merge cleanly.
-            if ! git merge-base --is-ancestor HEAD FETCH_HEAD \
-              && [[ "$DEVELOP_VERSION" != "$MAIN_VERSION" ]]; then
-              uv version "$MAIN_VERSION" --no-sync
-              git commit -m "chore: align version with main" -- pyproject.toml uv.lock
-            fi
-            if ! git merge --no-edit -m "chore: merge main into develop" FETCH_HEAD; then
-              git merge --abort
-              echo "::error::Merging main into develop conflicts. Merge main into develop by hand."
-              exit 1
-            fi
-          fi
-
-          # A beta already ahead of main stays. Otherwise the next cycle starts.
-          if [[ "$(release_key "$DEVELOP_VERSION")" > "$(release_key "$MAIN_VERSION")" ]]; then
-            uv version "$DEVELOP_VERSION" --no-sync
-          else
-            uv version --bump patch --bump beta --no-sync
-          fi
-          git add pyproject.toml uv.lock
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: start beta version $(uv version --short --frozen)"
-          fi
-          git push origin HEAD:develop
+        run: bash .github/scripts/version.sh sync-develop
