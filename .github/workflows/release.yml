@@ -122,9 +122,33 @@ jobs:
             dist/*.whl
             dist/translate-pdf-source.zip
 
-  # main gets the stable version commit that develop lacks. Merging it back keeps
-  # the next develop to main pull request from conflicting on the version, and lets
-  # the next develop pull request start a new cycle with --bump patch --bump beta.
+      - name: Keep the wheel for PyPI
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel
+          path: dist/*.whl
+
+  # A separate job, so only the upload can request a PyPI token. PyPI trusts this
+  # workflow file and the pypi environment (Trusted Publishing), so no secret is stored.
+  publish-pypi:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: wheel
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # main gets the stable version commit that develop lacks. It is merged back, and
+  # develop then starts the next beta cycle, because only main holds stable
+  # versions: 1.2.2 on main gives 1.2.3b1 on develop.
   sync-develop:
     needs: release
     runs-on: ubuntu-latest
@@ -136,18 +160,50 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
 
-      - name: Merge main into develop
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+
+      - name: Merge main into develop and start the next beta version
         run: |
+          read_version() {
+            python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'
+          }
+          release_key() {
+            local release="${1%%[a-zA-Z]*}" major minor patch
+            IFS=. read -r major minor patch <<< "$release"
+            printf '%05d%05d%05d' "$major" "$minor" "$patch"
+          }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --no-tags origin main
-          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            echo "develop already contains main."
-            exit 0
+          DEVELOP_VERSION="$(uv version --short --no-sync)"
+          MAIN_VERSION="$(git show FETCH_HEAD:pyproject.toml | read_version)"
+
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            # When both branches moved, both may have changed the version line.
+            # Giving develop main's version first lets that line merge cleanly.
+            if ! git merge-base --is-ancestor HEAD FETCH_HEAD \
+              && [[ "$DEVELOP_VERSION" != "$MAIN_VERSION" ]]; then
+              uv version "$MAIN_VERSION" --no-sync
+              git commit -m "chore: align version with main" -- pyproject.toml uv.lock
+            fi
+            if ! git merge --no-edit -m "chore: merge main into develop" FETCH_HEAD; then
+              git merge --abort
+              echo "::error::Merging main into develop conflicts. Merge main into develop by hand."
+              exit 1
+            fi
           fi
-          if ! git merge --no-edit -m "chore: merge main into develop" FETCH_HEAD; then
-            git merge --abort
-            echo "::error::Merging main into develop conflicts. Merge main into develop by hand."
-            exit 1
+
+          # A beta already ahead of main stays. Otherwise the next cycle starts.
+          if [[ "$(release_key "$DEVELOP_VERSION")" > "$(release_key "$MAIN_VERSION")" ]]; then
+            uv version "$DEVELOP_VERSION" --no-sync
+          else
+            uv version --bump patch --bump beta --no-sync
+          fi
+          git add pyproject.toml uv.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: start beta version $(uv version --short --frozen)"
           fi
           git push origin HEAD:develop

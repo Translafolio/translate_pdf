@@ -1,0 +1,96 @@
+name: Beta release
+
+# Every merge or push to develop publishes a GitHub pre-release, such as v1.3.0b2.
+# develop never holds a stable version: only main publishes those.
+on:
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: write
+
+# Runs wait for each other, so two merges cannot pick the same beta number.
+concurrency:
+  group: beta-release
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out develop
+        uses: actions/checkout@v7
+        with:
+          # The latest develop, not the commit that queued this run, so the
+          # version commit can still be pushed after a second merge.
+          ref: develop
+          fetch-depth: 0
+          token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+
+      - name: Install project and development dependencies
+        id: dependencies
+        run: uv sync --locked --group dev
+
+      - name: Check coverage
+        run: uv run --locked pytest --cov=translate_pdf --cov-branch --cov-fail-under=100
+
+      - name: Check Ruff
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: uv run --locked ruff check .
+
+      - name: Check mypy
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: uv run --locked mypy src
+
+      # Pull requests normally arrive with a new beta version. A direct push does
+      # not, and two pull requests can arrive with the same one, so it is raised here.
+      - name: Set beta version
+        id: beta
+        run: |
+          git fetch --force --tags origin
+          CHANGED=false
+          # --bump stable only succeeds when the version is a pre-release.
+          if ! uv version --bump stable --dry-run --short >/dev/null 2>&1; then
+            uv version --bump patch --bump beta --no-sync
+            CHANGED=true
+          fi
+          while TAG="v$(uv version --short --frozen)" \
+            && git show-ref --verify --quiet "refs/tags/${TAG}" \
+            && [[ "$(git rev-list -n 1 "$TAG")" != "$(git rev-parse HEAD)" ]]; do
+            uv version --bump beta --no-sync
+            CHANGED=true
+          done
+
+          if [[ "$CHANGED" == true ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pyproject.toml uv.lock
+            # [skip ci]: this commit must not start another beta release.
+            git commit -m "chore: bump beta version $(uv version --short --frozen) [skip ci]"
+          fi
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "version=$(uv version --short --frozen)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build wheel
+        run: uv build --wheel --out-dir dist
+
+      - name: Push beta version to develop
+        if: steps.beta.outputs.changed == 'true'
+        run: git push origin HEAD:refs/heads/develop
+
+      - name: Create GitHub pre-release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.beta.outputs.version }}
+          target_commitish: ${{ steps.beta.outputs.sha }}
+          name: translate-pdf ${{ steps.beta.outputs.version }} (beta)
+          body: Beta build of `develop` at ${{ steps.beta.outputs.sha }}.
+          prerelease: true
+          make_latest: false
+          files: dist/*.whl
