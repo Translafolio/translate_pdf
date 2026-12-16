@@ -1,0 +1,40 @@
+name: Checks
+description: Secret scan, tests, Ruff, mypy and the database scripts
+
+# Runs in the calling job, on the commit that job builds. The caller checks out with
+# fetch-depth 0, for the secret scan, and sets up uv first.
+runs:
+  using: composite
+  steps:
+    - name: Scan repository for leaked secrets
+      shell: bash
+      run: |
+        docker run --rm \
+          --volume "$GITHUB_WORKSPACE:/repo" \
+          --workdir /repo \
+          ghcr.io/gitleaks/gitleaks:v8.30.1 \
+          git --redact --exit-code 1
+
+    - name: Install project and development dependencies
+      id: dependencies
+      shell: bash
+      run: uv sync --locked --group dev
+
+    - name: Check coverage
+      shell: bash
+      run: uv run --locked pytest --cov=translate_pdf --cov-branch --cov-fail-under=100
+
+    - name: Check Ruff
+      if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+      shell: bash
+      run: uv run --locked ruff check .
+
+    - name: Check mypy
+      if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+      shell: bash
+      run: uv run --locked mypy src
+
+    - name: Check database scripts
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: bash .github/scripts/check-database.sh
