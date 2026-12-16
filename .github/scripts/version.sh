@@ -50,9 +50,10 @@ branch_target() {
   esac
 }
 
-# --bump stable only succeeds when the version is a pre-release.
+# --bump stable only succeeds when the version is a pre-release. --frozen keeps uv
+# from locking, which could run a build backend from the checked-out code.
 is_prerelease() {
-  uv version --bump stable --dry-run --short >/dev/null 2>&1
+  uv version --bump stable --dry-run --short --frozen >/dev/null 2>&1
 }
 
 output() {
