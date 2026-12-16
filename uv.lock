@@ -1683,7 +1683,7 @@ wheels = [
 
 [[package]]
 name = "translate-pdf"
-version = "1.2.3b1"
+version = "1.2.3"
 source = { editable = "." }
 dependencies = [
     { name = "litellm" },
