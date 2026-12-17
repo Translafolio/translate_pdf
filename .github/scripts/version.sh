@@ -2,13 +2,22 @@
 # Version rules of the release workflows: bash .github/scripts/version.sh COMMAND
 #   stable             release.yml: drop the pre-release suffix and check the tag
 #   sync-develop       release.yml: merge main into develop and start the next beta
-#   beta               beta-release.yml: pick a beta number that is not released yet
-#   pull-request       pull-request-develop.yml: bump the version and check it
+#   beta               beta-release.yml: raise the version for the merged branch
 #   differs-from-main  pull-request-build.yml: the version must change
+#   push REF           push HEAD to origin as REF, such as HEAD:refs/heads/main
 #
+# The workflows check out without keeping credentials in .git/config. Steps that
+# fetch or push set GIT_TOKEN, which is given to git here, for this script only.
 # The job conditions of release.yml and beta-release.yml match the messages of the
 # version commits made here.
 set -eo pipefail
+
+# Authenticate git through the environment, so no credential is written to disk.
+if [[ -n "$GIT_TOKEN" ]]; then
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader"
+  export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
+fi
 
 # project.version of the pyproject.toml given on stdin.
 read_version() {
@@ -40,9 +49,10 @@ branch_target() {
   esac
 }
 
-# --bump stable only succeeds when the version is a pre-release.
+# --bump stable only succeeds when the version is a pre-release. --frozen keeps uv
+# from locking, which could run a build backend from the checked-out code.
 is_prerelease() {
-  uv version --bump stable --dry-run --short >/dev/null 2>&1
+  uv version --bump stable --dry-run --short --frozen >/dev/null 2>&1
 }
 
 output() {
@@ -139,15 +149,38 @@ sync_develop() {
   exit 1
 }
 
-# Pull requests normally arrive with a new beta version. A direct push or a
-# Dependabot pull request does not, and two pull requests can arrive with the
-# same one, so it is raised here.
-beta() {
-  local changed=false tag
-  git fetch --force --tags origin
+# The branch of the pull request whose merge pushed $GITHUB_SHA to develop, or
+# nothing for a direct push. Needs GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA.
+merged_branch() {
+  gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+    --jq '[.[] | select(.base.ref == "develop")][0].head.ref // ""'
+}
 
-  if ! is_prerelease; then
-    uv version --bump patch --bump beta --no-sync
+# Each merge to develop publishes the next beta. The release component to raise
+# comes from the merged branch type, as named by Conventional Branch
+# (https://conventional-branch.github.io):
+#   feature/*, feat/*  -> minor
+#   anything else      -> patch (bugfix/, fix/, hotfix/, chore/, dependabot/, direct pushes)
+# A beta of an equal or higher release is already open, so then only the beta
+# number moves: 1.2.1b1 -> 1.2.1b2. Otherwise the release is raised as well:
+# 1.2.0 -> 1.2.1b1, 1.2.1b2 -> 1.3.0b1. A major release is not a branch type:
+# set it by hand with 'uv version --bump major --bump beta' and it is kept.
+# A beta number already released from another commit is skipped; one released
+# from this same commit is left by an earlier attempt and is reused.
+beta() {
+  local changed=false branch main_version current_version target tag
+  git fetch --force --tags origin
+  git fetch --no-tags origin main
+
+  branch="$(merged_branch)"
+  main_version="$(git show FETCH_HEAD:pyproject.toml | read_version)"
+  current_version="$(uv version --short --frozen)"
+  target="$(branch_target "$branch" "$main_version")"
+  echo "Merged branch: ${branch:-none (direct push)}; develop ${current_version}; main ${main_version}."
+
+  if ! is_prerelease \
+    || [[ "$(release_key "$current_version")" < "$(release_key "$target")" ]]; then
+    uv version --bump "$(branch_level "$branch")" --bump beta --no-sync
     changed=true
   fi
   while tag="v$(uv version --short --frozen)" \
@@ -165,54 +198,6 @@ beta() {
   output sha "$(git rev-parse HEAD)"
 }
 
-# A major release is not a branch type: bump it by hand with
-# 'uv version --major ...' and it is kept. A pre-release of an equal or higher
-# level is already open, so then only the pre-release number moves:
-# 1.2.1b1 -> 1.2.1b2. Otherwise the level is raised as well:
-# 1.2.0 -> 1.2.1b1, 1.2.1b2 -> 1.3.0b1, 1.3.0b2 -> 2.0.0b1.
-# Needs HEAD_REPO, HEAD_REF, GITHUB_SERVER_URL and GITHUB_REPOSITORY.
-pull_request() {
-  local develop_version main_version current_version target pr_version
-
-  # Not origin: on a pull request from a fork, origin is the fork.
-  git fetch --no-tags "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-    "+refs/heads/main:refs/remotes/base/main" \
-    "+refs/heads/develop:refs/remotes/base/develop"
-  develop_version="$(git show base/develop:pyproject.toml | read_version)"
-  main_version="$(git show base/main:pyproject.toml | read_version)"
-  current_version="$(uv version --short --frozen)"
-
-  if [[ "$current_version" == "$develop_version" ]]; then
-    if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]]; then
-      echo "::notice::Pull requests from forks cannot be bumped automatically."
-    else
-      target="$(branch_target "$HEAD_REF" "$main_version")"
-      if is_prerelease \
-        && [[ ! "$(release_key "$current_version")" < "$(release_key "$target")" ]]; then
-        uv version --bump beta --no-sync
-      else
-        uv version --bump "$(branch_level "$HEAD_REF")" --bump beta --no-sync
-      fi
-      commit_version "chore: bump pre-release version"
-      git push origin "HEAD:${HEAD_REF}"
-    fi
-  fi
-
-  pr_version="$(uv version --short --frozen)"
-  if ! is_prerelease; then
-    echo "::error::Project version ${pr_version} is not a pre-release. Run 'uv version --bump patch --bump beta'."
-    exit 1
-  fi
-  if [[ "$pr_version" == "$develop_version" ]]; then
-    echo "::error::Project version ${pr_version} matches develop. Run 'uv version --bump beta'."
-    exit 1
-  fi
-  if [[ ! "$(release_key "$pr_version")" > "$(release_key "$main_version")" ]]; then
-    echo "::error::Project version ${pr_version} is not newer than main (${main_version}). Merge main into this branch."
-    exit 1
-  fi
-}
-
 differs_from_main() {
   local main_version pr_version
   git fetch --no-tags origin main
@@ -224,13 +209,21 @@ differs_from_main() {
   fi
 }
 
+push() {
+  if [[ -z "$1" ]]; then
+    echo "Usage: version.sh push REF" >&2
+    exit 2
+  fi
+  git push origin "$1"
+}
+
 main() {
   case "$1" in
     stable) stable ;;
     sync-develop) sync_develop ;;
     beta) beta ;;
-    pull-request) pull_request ;;
     differs-from-main) differs_from_main ;;
+    push) push "$2" ;;
     *)
       echo "Unknown command: $1" >&2
       exit 2

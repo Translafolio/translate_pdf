@@ -1,48 +1,31 @@
 name: Pull request to develop
 
+# Checks only. The version is raised and the beta published after the merge,
+# by beta-release.yml.
 on:
   pull_request:
     branches:
       - develop
-    types: [opened, synchronize, reopened]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # Pushes made with the default token do not start new workflow runs. Set the
-      # VERSION_BUMP_TOKEN secret to a personal access token to get a run, and so
-      # required status checks, on the version bump commit.
-      - name: Check out pull request branch
+      # No credentials are kept in .git/config: the checks below run the pull
+      # request's code.
+      - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: "3.14"
-
-      # Dependabot pull requests are not bumped or version checked: their token
-      # cannot push here, and Dependabot has no secrets in this event. After the
-      # merge, beta-release.yml raises a beta number that is already released.
-      # The release component to raise comes from the branch type, as named by
-      # Conventional Branch (https://conventional-branch.github.io):
-      #   feature/*, feat/*                 -> minor
-      #   any other branch name              -> patch (bugfix/, fix/, hotfix/, chore/)
-      # The repository's branch name ruleset rejects names that are not Conventional Branch.
-      - name: Bump and check the pre-release version
-        if: github.event.pull_request.user.login != 'dependabot[bot]'
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: bash .github/scripts/version.sh pull-request
 
       - name: Run checks
         uses: ./.github/actions/checks
