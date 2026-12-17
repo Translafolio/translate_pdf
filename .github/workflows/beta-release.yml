@@ -29,7 +29,8 @@ jobs:
           # version commit can still be pushed after a second merge.
           ref: develop
           fetch-depth: 0
-          token: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+          # Only the steps that fetch or push get GIT_TOKEN, never the checks.
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -41,6 +42,8 @@ jobs:
 
       - name: Set beta version
         id: beta
+        env:
+          GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
         run: bash .github/scripts/version.sh beta
 
       - name: Build wheel
@@ -50,7 +53,9 @@ jobs:
       # pushes made with the default token do not start new workflow runs.
       - name: Push beta version to develop
         if: steps.beta.outputs.changed == 'true'
-        run: git push origin HEAD:refs/heads/develop
+        env:
+          GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+        run: bash .github/scripts/version.sh push HEAD:refs/heads/develop
 
       - name: Create GitHub pre-release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
