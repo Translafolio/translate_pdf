@@ -1,17 +1,16 @@
 name: Beta release
 
-# Every merge or push to develop picks the next beta version from the merged
+# Every merged pull request into develop picks the next beta version from the merged
 # branch type and publishes it as a GitHub pre-release, such as v1.3.0b2.
 # develop never holds a stable version: only main publishes those.
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches:
       - develop
 
 permissions:
   contents: write
-  # Finds the pull request that was merged, for its branch type.
-  pull-requests: read
 
 # Runs wait for each other, so two merges cannot pick the same beta number.
 concurrency:
@@ -19,14 +18,7 @@ concurrency:
 
 jobs:
   beta:
-    # The version commit pushed below must not start another beta release. It does
-    # not use [skip ci], which would also skip the checks of a pull request from
-    # develop to main that has this commit at its head. The merge of main back into
-    # develop after a stable release brings no new changes, so it is not a beta.
-    if: >-
-      !startsWith(github.event.head_commit.message, 'chore: bump beta version ') &&
-      !startsWith(github.event.head_commit.message, 'chore: start beta version ') &&
-      !startsWith(github.event.head_commit.message, 'chore: merge main into develop')
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Check out develop
@@ -51,8 +43,8 @@ jobs:
         id: beta
         env:
           GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
-          # Reads the merged pull request; pull-requests: read is enough.
-          GH_TOKEN: ${{ github.token }}
+          # The branch type of the merged pull request picks the version bump.
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: bash .github/scripts/version.sh beta
 
       - name: Build wheel
