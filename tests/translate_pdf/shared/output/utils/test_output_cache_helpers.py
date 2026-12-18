@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.shared.config.model.app_config import AppConfig
 from translate_pdf.shared.database.model.cached_pdf import CachedPdf
+from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.output.utils import output
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.utils import final_pdf_cache
@@ -190,3 +192,23 @@ def test_font_asset_loading_handles_duplicates_failures_and_names(
         str(tmp_path / "isolated" / "a" / "b" / "font_assets.py"),
     )
     assert font_assets.load_font_assets(tmp_path / "missing") == ()
+
+
+def test_final_pdf_cache_key_separates_document_pages_from_comics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    source_pdf = tmp_path / "input.pdf"
+    source_pdf.write_bytes(pdf_content)
+    monkeypatch.setattr(final_pdf_cache, "load_font_assets", lambda directory: ())
+    comic = final_pdf_cache.build_final_pdf_cache_settings(source_pdf, AppConfig())
+
+    document = final_pdf_cache.build_final_pdf_cache_settings(
+        source_pdf, AppConfig(ocr=OCRConfig(document_type=DocumentType.DOCUMENT))
+    )
+
+    assert "document_rules" not in comic
+    assert isinstance(document["document_rules"], list)
+    assert len(document["document_rules"]) == 4
+    assert final_pdf_cache.hash_final_pdf_cache_settings(
+        document
+    ) != final_pdf_cache.hash_final_pdf_cache_settings(comic)

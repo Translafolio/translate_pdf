@@ -48,15 +48,20 @@ class RapidOCRProvider(PyMuPDF4LLMProvider):
     ) -> list[TextSpan]:
         """Return the measured text lines of a page, without grouping them.
 
-        This adds an OCR text layer to ``page``, so pass a page that is not saved.
+        OCR prints what it read over the page, so it runs on a copy: the page is
+        still shown to a vision model afterwards.
         """
         self._detections = []
-        self._run_configured_ocr(
-            page,
-            dpi=ocr_config.ocr_dpi.value,
-            language=ocr_config.ocr_language,
-            keep_ocr_text=False,
-        )
+        with pymupdf.open() as scratch:
+            scratch.insert_pdf(
+                page.parent, from_page=page.number, to_page=page.number, links=False
+            )
+            self._run_configured_ocr(
+                scratch[0],
+                dpi=ocr_config.ocr_dpi.value,
+                language=ocr_config.ocr_language,
+                keep_ocr_text=False,
+            )
         return self._detections
 
     @override

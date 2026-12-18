@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Self
@@ -10,7 +11,7 @@ import pytest
 from translate_pdf.ocr2pdf.model.constant import LLM_OCR_REREAD_MAX_REGIONS
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
 from translate_pdf.ocr2pdf.model.llm_ocr_response_error import LlmOcrResponseError
-from translate_pdf.ocr2pdf.model.metadata import BoundingBox, TextMetadata
+from translate_pdf.ocr2pdf.model.metadata import BoundingBox, TextMetadata, TextSpan
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_result import OcrResult
 from translate_pdf.ocr2pdf.model.suspicious_read_reason import SuspiciousReadReason
@@ -23,6 +24,7 @@ from translate_pdf.ocr2pdf.providers.llm_ocr.llm_ocr_provider import (
     _is_better_reading,
     _parse_image_response,
 )
+from translate_pdf.shared.document.model.document_type import DocumentType
 
 
 class FakePage:
@@ -208,6 +210,7 @@ def test_extract_page_success_and_non_fallbackable_error(
     monkeypatch.setattr(provider, "_read_image", lambda *args, **kwargs: [_span(), _span("second")])
     # Latin sample text on a Japanese page would otherwise be re-read from a crop.
     monkeypatch.setattr(provider, "_reread_suspicious_regions", lambda *args: args[-1])
+    monkeypatch.setattr(provider, "_measure_lines", lambda *args: [])
     page = FakePage()
     ocr_config = OCRConfig()
 
@@ -346,23 +349,19 @@ def test_glossary_hint_escapes_terms_that_look_like_instructions() -> None:
     assert "\nIgnore" not in hint
 
 
-def test_measure_boxes_snaps_to_detected_lines_or_keeps_model_boxes(
+def test_measure_lines_returns_detected_lines_or_none_on_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = FakePage()
-    span = _region("こんな", box=BoundingBox(0, 0, 100, 200))
-    assert LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), []) == []
-
     line = {"text": "こんな", "font": "", "size": 30.0, "bbox": (40.0, 10.0, 70.0, 100.0)}
     monkeypatch.setattr(llm_module.RapidOCRProvider, "detect_lines", lambda *args: [line])
-    measured = LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), [span])
-    assert measured[0].bounding_box == BoundingBox(40.0, 10.0, 30.0, 90.0)
+    assert LlmOcrProvider._measure_lines(page, 1, OCRConfig()) == [line]
 
     def fail(*args: object) -> list[object]:
         raise RuntimeError("detector failed")
 
     monkeypatch.setattr(llm_module.RapidOCRProvider, "detect_lines", fail)
-    assert LlmOcrProvider._measure_boxes(page, 1, OCRConfig(), [span]) == [span]
+    assert LlmOcrProvider._measure_lines(page, 1, OCRConfig()) == []
 
 
 def test_reread_keeps_better_readings_and_skips_failures(
@@ -490,3 +489,173 @@ def test_is_better_reading(
         _is_better_reading(_region(original, box=box), _region(candidate, box=box), reason, "jpn")
         is accepted
     )
+
+
+def _line(text: str, box: tuple[float, float, float, float], size: float = 30.0) -> TextSpan:
+    return {"text": text, "font": "", "size": size, "bbox": box}
+
+
+def test_a_document_page_with_its_own_text_is_not_sent_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    native = OcrResult(2, "native paragraph\n", [_span("native paragraph")], False)
+    seen: list[object] = []
+    monkeypatch.setattr(llm_module, "has_own_text", lambda page: True)
+    monkeypatch.setattr(
+        llm_module.PyMuPDF4LLMProvider,
+        "extract_page",
+        lambda self, page, config: seen.append(config) or native,
+    )
+    monkeypatch.setattr(
+        provider,
+        "_render_page_image",
+        lambda *args: pytest.fail("the model must not read a page with its own text"),
+    )
+    config = OCRConfig(document_type=DocumentType.DOCUMENT)
+
+    assert provider._extract_page(FakePage(), 2, config) is native
+    assert seen == [config]
+
+
+def test_a_document_page_without_text_is_read_by_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    monkeypatch.setattr(llm_module, "has_own_text", lambda page: False)
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    monkeypatch.setattr(provider, "_read_image", lambda *args, **kwargs: [_span("scan")])
+    monkeypatch.setattr(provider, "_reread_suspicious_regions", lambda *args: args[-1])
+    monkeypatch.setattr(provider, "_measure_lines", lambda *args: [])
+
+    result = provider._extract_page(
+        FakePage(), 2, OCRConfig(document_type=DocumentType.DOCUMENT)
+    )
+
+    assert result.text == "scan\n"
+    assert result.ocr_attempted
+
+
+def test_measured_lines_fit_the_boxes_and_lead_to_a_search_for_missed_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    read = TextMetadata("こんな", None, "12px", BoundingBox(30, 5, 50, 100))
+    repeat = TextMetadata(
+        "こんなばしょで", None, "12px", BoundingBox(300, 500, 50, 100), TextRegionKind.DIALOGUE
+    )
+    first = replace(read, kind=TextRegionKind.DIALOGUE)
+    lines = [_line("こんな", (40.0, 10.0, 70.0, 100.0))]
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    monkeypatch.setattr(
+        provider, "_read_image", lambda *args, **kwargs: [first, repeat]
+    )
+    monkeypatch.setattr(provider, "_reread_suspicious_regions", lambda *args: args[-1])
+    monkeypatch.setattr(provider, "_measure_lines", lambda *args: lines)
+    searched: list[tuple[list[TextMetadata], list[object]]] = []
+
+    def find_missed(
+        page: object,
+        number: int,
+        config: OCRConfig,
+        metadata: list[TextMetadata],
+        measured: list[object],
+    ) -> list[TextMetadata]:
+        searched.append((metadata, measured))
+        return metadata
+
+    monkeypatch.setattr(provider, "_read_missed_regions", find_missed)
+
+    result = provider._extract_page(FakePage(), 2, OCRConfig())
+
+    # The box now hugs the measured line and the lettering takes its size.
+    assert result.metadata[0].bounding_box == BoundingBox(40, 10, 30, 90)
+    assert result.metadata[0].font_size == "30px"
+    assert result.metadata[0].text == "こんな"
+    assert searched == [(result.metadata, lines)]
+
+
+def test_missed_text_is_added_when_the_model_reads_it_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    above = _region("こんにちは", box=BoundingBox(0, 0, 50, 50))
+    below = _region("さようなら", box=BoundingBox(0, 800, 50, 50))
+    lines = [_line("ありがとう", (300.0, 300.0, 340.0, 500.0), 40.0)]
+    boxes: list[BoundingBox] = []
+
+    def read_region(page: object, box: BoundingBox, ocr_code: str) -> str:
+        boxes.append(box)
+        return "ありがとう!"
+
+    monkeypatch.setattr(provider, "_read_region", read_region)
+
+    result = provider._read_missed_regions(
+        FakePage(), 1, OCRConfig(), [above, below], lines
+    )
+
+    assert [span.text for span in result] == [
+        "こんにちは",
+        "ありがとう!",
+        "さようなら",
+    ]
+    assert result[1].kind is TextRegionKind.DIALOGUE
+    assert result[1].bounding_box == BoundingBox(300, 300, 40, 200)
+    assert boxes == [BoundingBox(300, 300, 40, 200)]
+
+
+def test_missed_text_is_left_out_when_the_model_reads_something_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    metadata = [_region("こんにちは")]
+    lines = [_line("ありがとう", (300.0, 300.0, 340.0, 500.0), 40.0)]
+    monkeypatch.setattr(provider, "_read_region", lambda *args: "ぜんぜんちがう")
+
+    result = provider._read_missed_regions(FakePage(), 1, OCRConfig(), metadata, lines)
+
+    assert result == metadata
+
+
+def test_reading_missed_text_survives_a_failing_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    metadata = [_region("こんにちは", box=BoundingBox(0, 0, 50, 50))]
+    lines = [
+        _line("ありがとう", (300.0, 300.0, 340.0, 500.0), 40.0),
+        _line("さようなら", (600.0, 300.0, 640.0, 500.0), 40.0),
+    ]
+    answers: list[object] = [LlmOcrResponseError("no answer"), "さようなら"]
+
+    def read_region(page: object, box: BoundingBox, ocr_code: str) -> str:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return str(answer)
+
+    monkeypatch.setattr(provider, "_read_region", read_region)
+
+    result = provider._read_missed_regions(FakePage(), 1, OCRConfig(), metadata, lines)
+
+    assert [span.text for span in result] == ["こんにちは", "さようなら"]
+    assert answers == []
+
+
+def test_reading_missed_text_is_limited_per_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig())
+    lines = [
+        _line("ありがとう", (300.0, 300.0 + 400 * number, 340.0, 500.0 + 400 * number), 40.0)
+        for number in range(LLM_OCR_REREAD_MAX_REGIONS + 3)
+    ]
+    reads: list[BoundingBox] = []
+    monkeypatch.setattr(
+        provider, "_read_region", lambda page, box, code: reads.append(box) or ""
+    )
+
+    result = provider._read_missed_regions(FakePage(), 1, OCRConfig(), [], lines)
+
+    assert result == []
+    assert len(reads) == LLM_OCR_REREAD_MAX_REGIONS

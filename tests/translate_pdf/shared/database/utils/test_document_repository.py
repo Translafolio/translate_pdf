@@ -11,6 +11,7 @@ import pytest
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox, PageMetadata, TextMetadata
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.shared.database.utils import document_repository as repository
+from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.model.extraction_quality import ExtractionQuality
 from translate_pdf.shared.model.page_extraction_method import PageExtractionMethod
 
@@ -179,3 +180,18 @@ def test_page_extraction_persistence_and_metadata_validation(monkeypatch: pytest
     for value in (True, float("nan"), None):
         with pytest.raises((TypeError, ValueError)):
             repository._as_float(value)
+
+
+def test_document_type_changes_the_ocr_hash_only_for_documents() -> None:
+    comic = repository.hash_ocr_configuration("pymupdf", OCRConfig())
+    document = repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.DOCUMENT)
+    )
+
+    assert comic == repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.MANGA)
+    )
+    assert document != comic
+    assert document == repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.DOCUMENT, max_workers=3)
+    )

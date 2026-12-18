@@ -1,5 +1,10 @@
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox, TextMetadata, TextSpan
-from translate_pdf.ocr2pdf.utils.detected_boxes import snap_to_detected_lines
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
+from translate_pdf.ocr2pdf.utils.detected_boxes import (
+    drop_misplaced_repeats,
+    reads_vertically,
+    snap_to_detected_lines,
+)
 
 
 def _span(text: str, x0: float, y0: float, x1: float, y1: float) -> TextMetadata:
@@ -136,3 +141,155 @@ def test_horizontal_box_reaches_below_for_a_skipped_line() -> None:
 
     assert _box(snapped)[3] > 80
     assert _box(snapped)[0] == 10
+
+
+def test_the_box_grows_only_toward_an_unmeasured_first_column() -> None:
+    # Columns run from right to left, so the first one is the rightmost.
+    span = _span("!!\n今やるべき", 100, 0, 200, 200)
+    lines = [_line("今やるべき", 100, 10, 140, 190, 40)]
+
+    snapped = snap_to_detected_lines([span], lines)[0]
+
+    assert _box(snapped)[0] == 100
+    assert _box(snapped)[1:4:2] == (10, 190)
+    assert _box(snapped)[2] > 140
+
+
+def test_the_box_grows_only_toward_an_unmeasured_last_column() -> None:
+    span = _span("今やるべき\n!!", 100, 0, 200, 200)
+    lines = [_line("今やるべき", 160, 10, 200, 190, 40)]
+
+    snapped = snap_to_detected_lines([span], lines)[0]
+
+    assert _box(snapped)[2] == 200
+    assert _box(snapped)[0] < 160
+
+
+def test_the_box_grows_only_toward_an_unmeasured_first_row() -> None:
+    span = _span("...\nWhat?", 0, 0, 200, 80)
+    lines = [_line("What?", 10, 45, 190, 75, 30)]
+
+    snapped = snap_to_detected_lines([span], lines)[0]
+
+    assert _box(snapped)[1] < 45
+    assert _box(snapped)[3] == 75
+
+
+def test_lettering_size_ignores_ruby_and_one_shouted_word() -> None:
+    span = _span("今やるべき\n事がある", 0, 0, 200, 200)
+    lines = [
+        _line("今やるべき", 100, 0, 140, 100, 40),
+        _line("事がある", 50, 0, 90, 100, 40),
+        # The reading's own words, set much larger: a shout of one letter would be
+        # outweighed by the text.
+        _line("今", 150, 0, 230, 80, 80),
+        _line("やるべき", 145, 0, 150, 60, 12),
+    ]
+
+    snapped = snap_to_detected_lines([span], lines)[0]
+
+    assert snapped.font_size == "40px"
+
+
+def test_lettering_size_falls_back_to_all_lines_when_none_match_the_reading() -> None:
+    span = _span("ABC", 0, 0, 200, 100)
+    lines = [
+        _line("XYZ", 0, 0, 100, 40, 40),
+        _line("XYW", 0, 50, 100, 90, 38),
+        _line("ruby", 0, 95, 20, 100, 9),
+    ]
+
+    snapped = snap_to_detected_lines([span], lines)[0]
+
+    assert snapped.font_size == "39px"
+    # Nothing of the reading was measured, so the box only wraps the lines.
+    assert _box(snapped) == (0, 0, 100, 100)
+
+
+def test_the_shape_of_the_block_decides_when_no_line_votes() -> None:
+    squares = [_line("あ", 0, 0, 20, 20, 20), _line("い", 0, 40, 20, 60, 20)]
+    wide = [_line("あ", 0, 0, 20, 20, 20), _line("い", 40, 0, 60, 20, 20)]
+
+    assert reads_vertically(squares)
+    assert not reads_vertically(wide)
+
+
+def test_longer_lines_vote_for_the_reading_direction() -> None:
+    columns = [
+        _line("こんにちは", 100, 0, 120, 100, 20),
+        _line("さようなら", 60, 0, 80, 100, 20),
+        _line("あ", 0, 0, 100, 10, 20),
+    ]
+
+    assert reads_vertically(columns)
+    assert not reads_vertically(
+        [_line("hello world", 0, 0, 100, 10, 10), _line("あ", 0, 20, 10, 80, 10)]
+    )
+
+
+def _speech(text: str, kind: TextRegionKind | None = TextRegionKind.DIALOGUE) -> (
+    TextMetadata
+):
+    return TextMetadata(text, None, "30px", BoundingBox(0, 0, 100, 100), kind)
+
+
+def test_speech_repeated_where_no_text_was_measured_is_dropped() -> None:
+    real = TextMetadata(
+        "I will not give up", None, "30px", BoundingBox(0, 0, 100, 100),
+        TextRegionKind.DIALOGUE,
+    )
+    repeat = TextMetadata(
+        "I will not give up", None, "30px", BoundingBox(500, 500, 100, 100),
+        TextRegionKind.DIALOGUE,
+    )
+    lines = [_line("I will not give up", 0, 0, 100, 100, 30)]
+
+    assert drop_misplaced_repeats([real, repeat], lines) == [real]
+
+
+def _placed(text: str, kind: TextRegionKind | None, x: float) -> TextMetadata:
+    return TextMetadata(text, None, "30px", BoundingBox(x, 0, 100, 100), kind)
+
+
+def test_a_repeat_is_kept_when_text_was_measured_where_it_stands() -> None:
+    first = _placed("I will not give up", TextRegionKind.DIALOGUE, 0)
+    second = _placed("I will not give up", TextRegionKind.DIALOGUE, 500)
+    lines = [
+        _line("I will not give up", 0, 0, 100, 100, 30),
+        _line("I will not give up", 500, 0, 600, 100, 30),
+    ]
+
+    assert drop_misplaced_repeats([first, second], lines) == [first, second]
+
+
+def test_a_repeat_is_kept_when_the_original_was_not_measured_either() -> None:
+    first = _placed("I will not give up", TextRegionKind.DIALOGUE, 0)
+    second = _placed("I will not give up", TextRegionKind.DIALOGUE, 500)
+
+    assert drop_misplaced_repeats([first, second], []) == [first, second]
+
+
+def test_only_speech_of_enough_letters_is_dropped_as_a_repeat() -> None:
+    real = _placed("I will not give up", TextRegionKind.DIALOGUE, 0)
+    lines = [_line("I will not give up", 0, 0, 100, 100, 30)]
+    sound = _placed("I will not give up", TextRegionKind.SOUND_EFFECT, 500)
+    unclassified = _placed("I will not give up", None, 500)
+    short_real = _placed("Ah!", TextRegionKind.DIALOGUE, 0)
+    short_repeat = _placed("Ah!", TextRegionKind.DIALOGUE, 500)
+
+    assert drop_misplaced_repeats([real, sound, unclassified], lines) == [
+        real,
+        sound,
+        unclassified,
+    ]
+    assert drop_misplaced_repeats(
+        [short_real, short_repeat], [_line("Ah!", 0, 0, 100, 100, 30)]
+    ) == [short_real, short_repeat]
+
+
+def test_speech_that_differs_from_the_others_is_kept() -> None:
+    real = _placed("I will not give up", TextRegionKind.DIALOGUE, 0)
+    other = _placed("Something else entirely", TextRegionKind.DIALOGUE, 500)
+    lines = [_line("I will not give up", 0, 0, 100, 100, 30)]
+
+    assert drop_misplaced_repeats([real, other], lines) == [real, other]

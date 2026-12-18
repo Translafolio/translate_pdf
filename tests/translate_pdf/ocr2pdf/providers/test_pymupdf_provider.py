@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Self
 
+import pymupdf
 import pytest
 
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
@@ -9,6 +10,7 @@ from translate_pdf.ocr2pdf.model.ocr_result import OcrResult
 from translate_pdf.ocr2pdf.providers.pymupdf import py_mu_pdf_page_provider
 from translate_pdf.ocr2pdf.providers.pymupdf.py_mu_pdf_provider import PyMuPDFProvider
 from translate_pdf.ocr2pdf.utils import pdf_runtime
+from translate_pdf.shared.document.model.document_type import DocumentType
 
 
 class FakeRect:
@@ -177,3 +179,49 @@ def test_page_source_must_be_initialized_and_span_extraction_flattens_blocks() -
         py_mu_pdf_page_provider.PyMuPDFPageProvider.extract_page(
             provider, page, page_config
         )
+
+
+DOCUMENT_TEXT = "A sentence of ordinary words for the page to hold. " * 4
+
+
+def _document_page(text: str = DOCUMENT_TEXT) -> pymupdf.Page:
+    page = pymupdf.open().new_page(width=300, height=400)
+    if text:
+        page.insert_textbox(
+            pymupdf.Rect(20, 20, 280, 200), text, fontname="helv", fontsize=10
+        )
+    return page
+
+
+def test_a_document_page_with_its_own_text_is_read_as_paragraphs_without_ocr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = PyMuPDFProvider()
+    monkeypatch.setattr(
+        provider,
+        "_get_ocr_reason",
+        lambda *args: pytest.fail("a page with its own text needs no OCR check"),
+    )
+    page = _document_page()
+
+    result = provider.extract_page(page, OCRConfig(document_type=DocumentType.DOCUMENT))
+
+    assert result.page_number == 1
+    assert not result.ocr_attempted
+    assert not result.native_fallback
+    assert " ".join(result.text.split()) == " ".join(DOCUMENT_TEXT.split())
+    assert len(result.metadata) == 1
+
+
+def test_a_document_page_without_text_goes_through_the_usual_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = PyMuPDFProvider()
+    monkeypatch.setattr(provider, "_get_ocr_reason", lambda *args: None)
+
+    result = provider.extract_page(
+        _document_page(""), OCRConfig(document_type=DocumentType.DOCUMENT)
+    )
+
+    assert result.text == ""
+    assert not result.ocr_attempted

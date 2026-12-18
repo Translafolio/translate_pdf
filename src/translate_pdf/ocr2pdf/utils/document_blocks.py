@@ -7,6 +7,7 @@ from statistics import median
 
 from ...shared.document.utils.text_markup import plain_text
 from ..model.constant import (
+    ALGORITHM_STEP_PATTERN,
     CODE_FONT_PATTERN,
     CODE_MINIMUM_FIXED_WIDTH_SHARE,
     GRID_MINIMUM_ROW_SHARE,
@@ -17,6 +18,7 @@ from ..model.constant import (
     PARAGRAPH_FIRST_LINE_INDENT_RATIO,
     PARAGRAPH_SENTENCE_ENDINGS,
     REFERENCE_ENTRY_PATTERN,
+    RUN_IN_HEADING_PATTERN,
     TABLE_CELL_GAP_RATIO,
 )
 from ..model.layout_box import LayoutBox
@@ -29,6 +31,8 @@ from .text_rows import build_rows
 
 _CODE_FONT = re.compile(CODE_FONT_PATTERN, re.IGNORECASE)
 _REFERENCE_ENTRY = re.compile(REFERENCE_ENTRY_PATTERN, re.DOTALL)
+_RUN_IN_HEADING = re.compile(RUN_IN_HEADING_PATTERN)
+_ALGORITHM_STEP = re.compile(ALGORITHM_STEP_PATTERN)
 _CLOSING_TAG = re.compile(r"</(b|i)>$")
 _OPENING_TAG = re.compile(r"^<(b|i)>")
 _CELL_KINDS = frozenset({TextRegionKind.TABLE, TextRegionKind.FIGURE})
@@ -158,8 +162,9 @@ def _split_paragraphs(
         ends = _ends_sentence(previous["text"])
         if (
             _REFERENCE_ENTRY.match(line["text"])
+            or _ALGORITHM_STEP.match(plain_text(line["text"]))
             or (stopped_short and (keeps_lines or ends))
-            or (indented and ends)
+            or (ends and (indented or _RUN_IN_HEADING.match(line["text"])))
         ):
             paragraphs.append([line])
         else:

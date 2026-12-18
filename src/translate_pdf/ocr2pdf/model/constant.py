@@ -79,8 +79,12 @@ LLM_OCR_BAND_MINIMUM_ASPECT = 1.2
 LLM_OCR_BAND_OVERLAP = 0.2
 # A box this close to a band's cut edge, as a share of the band, is cut off.
 LLM_OCR_BAND_EDGE_TOLERANCE = 0.01
-# Boxes from different bands sharing this much of the smaller one are one span.
+# Boxes from different bands sharing this much of the smaller one may be one span.
+# They are when this share of the text repeats, or when the boxes nearly match:
+# this share of the area they cover together is common to both.
 LLM_OCR_BAND_DUPLICATE_OVERLAP = 0.3
+LLM_OCR_BAND_REPEATED_TEXT = 0.6
+LLM_OCR_BAND_MATCHING_OVERLAP = 0.5
 # Box positions differ between bands, so matching text read by two bands
 # within the overlap is also one span.
 LLM_OCR_BAND_DUPLICATE_TEXT_SIMILARITY = 0.8
@@ -91,6 +95,8 @@ LLM_OCR_BAND_SETTINGS = {
     "edge_tolerance": LLM_OCR_BAND_EDGE_TOLERANCE,
     "duplicate_overlap": LLM_OCR_BAND_DUPLICATE_OVERLAP,
     "duplicate_text_similarity": LLM_OCR_BAND_DUPLICATE_TEXT_SIMILARITY,
+    "repeated_text": LLM_OCR_BAND_REPEATED_TEXT,
+    "matching_overlap": LLM_OCR_BAND_MATCHING_OVERLAP,
 }
 # Widest gap, in font sizes, between fragments of the same printed line.
 LINE_SPAN_MAXIMUM_GAP_RATIO = 2.0
@@ -118,6 +124,18 @@ DETECTED_TEXT_MINIMUM_COVERAGE = 0.6
 DETECTED_LETTERING_MINIMUM_RATIO = 0.6
 # Room past the model box, in lettering sizes, to cover a skipped punctuation line.
 DETECTED_SKIPPED_LINE_MARGIN_RATIO = 0.25
+# Most room for each skipped line, in lettering sizes.
+DETECTED_SKIPPED_LINE_MAXIMUM_RATIO = 1.75
+# A detector misreads some characters. A measured line is the same as a line of the
+# reading when this share of one repeats in the other.
+DETECTED_READ_LINE_MINIMUM_SHARE = 0.6
+# Lines thinner than this share of the thickest are ruby even when they repeat the
+# reading, since ruby spells the same words.
+DETECTED_SHOUT_MAXIMUM_RATIO = 0.4
+# Speech with at least this many letters that repeats another region this much, at a
+# place without measured text, was stated twice by the model.
+DETECTED_REPEAT_MINIMUM_LETTERS = 4
+DETECTED_REPEAT_MINIMUM_SHARE = 0.8
 # A measured line left outside every model box joins the region beside it when
 # its text is part of that region's reading. It may be at most this many
 # lettering sizes away and must share this much of its length with the region
@@ -126,12 +144,17 @@ DETECTED_SKIPPED_LINE_MARGIN_RATIO = 0.25
 DETECTED_ADJACENT_LINE_GAP_RATIO = 1.0
 DETECTED_ADJACENT_LINE_MINIMUM_OVERLAP = 0.5
 # Raise when the box rules change, so cached OCR boxes are measured again.
-DETECTED_BOX_RULES_VERSION = 3
+DETECTED_BOX_RULES_VERSION = 4
 DETECTED_BOX_SETTINGS = {
     "line_overlap": DETECTED_LINE_MINIMUM_OVERLAP,
     "text_coverage": DETECTED_TEXT_MINIMUM_COVERAGE,
     "lettering_ratio": DETECTED_LETTERING_MINIMUM_RATIO,
     "skipped_line_margin": DETECTED_SKIPPED_LINE_MARGIN_RATIO,
+    "skipped_line_maximum": DETECTED_SKIPPED_LINE_MAXIMUM_RATIO,
+    "read_line_share": DETECTED_READ_LINE_MINIMUM_SHARE,
+    "shout_ratio": DETECTED_SHOUT_MAXIMUM_RATIO,
+    "repeat_letters": DETECTED_REPEAT_MINIMUM_LETTERS,
+    "repeat_share": DETECTED_REPEAT_MINIMUM_SHARE,
     "adjacent_line_gap": DETECTED_ADJACENT_LINE_GAP_RATIO,
     "adjacent_line_overlap": DETECTED_ADJACENT_LINE_MINIMUM_OVERLAP,
     "rules_version": DETECTED_BOX_RULES_VERSION,
@@ -172,8 +195,17 @@ SUSPICIOUS_MINIMUM_LETTERS = 3
 SUSPICIOUS_MINIMUM_FILL_RATIO = 0.1
 # Boxes holding fewer characters than this are too small to judge the fill.
 SUSPICIOUS_MINIMUM_FILL_CAPACITY = 12
+# Text that only the detector found is read by the model too, and kept when the two
+# readings share this much. It needs some letters, about the size of the other text,
+# and a place that the regions already read leave mostly free.
+# Its lines are at most this many lettering sizes apart.
+UNREAD_TEXT_MINIMUM_LETTERS = 4
+UNREAD_TEXT_LINE_GAP_RATIO = 0.5
+UNREAD_TEXT_MINIMUM_SIZE_RATIO = 0.6
+UNREAD_TEXT_MAXIMUM_COVERED_SHARE = 0.2
+UNREAD_TEXT_MINIMUM_AGREEMENT = 0.5
 # Raise the version when the re-read rules change, so cached OCR is redone.
-LLM_OCR_REREAD_VERSION = 3
+LLM_OCR_REREAD_VERSION = 4
 LLM_OCR_REREAD_SETTINGS = {
     "version": LLM_OCR_REREAD_VERSION,
     "max_regions": LLM_OCR_REREAD_MAX_REGIONS,
@@ -184,6 +216,11 @@ LLM_OCR_REREAD_SETTINGS = {
     "minimum_letters": SUSPICIOUS_MINIMUM_LETTERS,
     "fill_ratio": SUSPICIOUS_MINIMUM_FILL_RATIO,
     "fill_capacity": SUSPICIOUS_MINIMUM_FILL_CAPACITY,
+    "unread_letters": UNREAD_TEXT_MINIMUM_LETTERS,
+    "unread_line_gap": UNREAD_TEXT_LINE_GAP_RATIO,
+    "unread_size_ratio": UNREAD_TEXT_MINIMUM_SIZE_RATIO,
+    "unread_covered_share": UNREAD_TEXT_MAXIMUM_COVERED_SHARE,
+    "unread_agreement": UNREAD_TEXT_MINIMUM_AGREEMENT,
 }
 # Unicode character name prefixes of the scripts each OCR language is written in.
 # Languages missing here are expected in Latin script.
@@ -245,7 +282,7 @@ DOCUMENT_MINIMUM_NATIVE_CHARACTERS = 100
 # Share of the page that the picture of a scan covers.
 DOCUMENT_SCAN_COVERAGE = 0.5
 # Raise when the block rules change, so cached document pages are read again.
-DOCUMENT_BLOCK_RULES_VERSION = 1
+DOCUMENT_BLOCK_RULES_VERSION = 2
 # Height of capitals and depth of tails, as shares of the font size.
 FRAGMENT_ASCENT_RATIO = 0.72
 FRAGMENT_DESCENT_RATIO = 0.22
@@ -289,11 +326,18 @@ GRID_MINIMUM_ROW_SHARE = 0.5
 LINED_BLOCK_MINIMUM_SHORT_SHARE = 0.5
 # First-line indent, in font sizes, that starts a paragraph after a full stop.
 PARAGRAPH_FIRST_LINE_INDENT_RATIO = 0.8
+# A heading set in bold at the start of its paragraph, such as "Theorem 4.1." or
+# "Require:". A bold word without a number or closing mark is only emphasis.
+RUN_IN_HEADING_PATTERN = r"^<b>[^<]*(?:\d|[.:])[^<]*</b>"
+# A step of an algorithm starts by assigning a value, such as "t ← t + 1".
+ALGORITHM_STEP_PATTERN = r"^[^\s←]+(?:\s[^\s←]+)?\s*←"
 # Share of fixed-width characters that makes a block a code listing.
 CODE_MINIMUM_FIXED_WIDTH_SHARE = 0.8
 CODE_FONT_PATTERN = r"mono|courier|consol|menlo|cmtt|sftt|typewriter|inconsolata"
 # Bibliography entries start with their number and state a year.
 REFERENCE_ENTRY_PATTERN = r"^\s*\[\d{1,4}\]\s.*\b(?:1[89]|20)\d{2}\b"
+# What characters and the narrator of a comic say.
+SPEECH_REGION_KINDS = frozenset({TextRegionKind.DIALOGUE, TextRegionKind.NARRATION})
 # Blocks that keep their source text: only their printed form is exact.
 UNTRANSLATED_REGION_KINDS = frozenset(
     {TextRegionKind.FORMULA, TextRegionKind.CODE, TextRegionKind.REFERENCE}

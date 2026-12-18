@@ -3,7 +3,7 @@ from ...ocr2pdf.model.text_region_kind import TextRegionKind
 TEXT2PDF_FEATURE_NAME = "text2pdf"
 TEXT2PDF_FILE_SUFFIX = "_TEXT2PDF.pdf"
 TEXT2PDF_STEP_FILE_NAME = "text2pdf.json"
-FINAL_PDF_CACHE_VERSION = 28
+FINAL_PDF_CACHE_VERSION = 29
 PAGE_LAYOUT_CACHE_VERSION = 1
 SCAN_SAMPLE_SCALE = 2
 SCAN_MAX_PIXELS = 4_000_000
@@ -62,6 +62,9 @@ ENCLOSURE_MAX_PIXELS = 4_000_000
 ENCLOSURE_COLOR_TOLERANCE = 16
 ENCLOSURE_EDGE_INSET = 1.5
 ENCLOSURE_HEIGHT_FRACTIONS = (1.0, 0.85, 0.7, 0.55, 0.4)
+# Heights of the rectangles around the source text, as shares of its own height. A
+# short translation needs one wide row rather than the full height of a column.
+ENCLOSURE_SOURCE_HEIGHT_FRACTIONS = (1.0, 0.7, 0.45, 0.25)
 # Share of a source box that must lie inside the enclosure. The box of a block of
 # columns is a rectangle, so its corners may cross a rounded or lobed border.
 ENCLOSURE_MINIMUM_COVERAGE = 0.75
@@ -91,6 +94,9 @@ INPAINT_OUTLINE_MINIMUM_TONE = 215
 INPAINT_OUTLINE_MINIMUM_SHARE = 0.95
 # Share around a single stroke, once the lettering as a whole has an outline.
 INPAINT_OUTLINE_MINIMUM_STROKE_SHARE = 0.4
+# On a dark place, strokes covering less than this share of the light area are the
+# holes inside light letters.
+INPAINT_OUTLINE_MINIMUM_STROKE_RATIO = 0.5
 # Small strokes, such as dots and readings, this close to larger ones go with them.
 INPAINT_OUTLINE_REACH = 2.5
 # Surroundings darker than this show the outline itself, so it is removed as well.
@@ -118,6 +124,12 @@ INPAINT_GRADIENT_MAXIMUM_COLOR = 24.0
 # Median difference between the surface and the tone already inside the box. More
 # means the box has a background of its own, such as a white sign on artwork.
 INPAINT_GRADIENT_MAXIMUM_INTERIOR_ERROR = 20.0
+# Median difference between the surface and the tone just outside any side of the box,
+# over this depth and without details smaller than the blur, both in points. More
+# would show the filled box as a rectangle.
+INPAINT_GRADIENT_MAXIMUM_EDGE_ERROR = 10.0
+INPAINT_GRADIENT_EDGE_DEPTH = 3.0
+INPAINT_GRADIENT_EDGE_BLUR = 6.0
 # A box mostly within this tolerance of one tone has flat paper, not a gradient.
 INPAINT_GRADIENT_FLAT_TOLERANCE = 10.0
 INPAINT_GRADIENT_FLAT_PAPER_PERCENTILE = 75

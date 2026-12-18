@@ -16,10 +16,13 @@ from ..model.constant import (
     INPAINT_ENCLOSURE_MINIMUM_CHILDREN,
     INPAINT_ENCLOSURE_SPAN_FRACTION,
     INPAINT_FLAT_BACKGROUND_FRACTION,
+    INPAINT_GRADIENT_EDGE_BLUR,
+    INPAINT_GRADIENT_EDGE_DEPTH,
     INPAINT_GRADIENT_FLAT_PAPER_PERCENTILE,
     INPAINT_GRADIENT_FLAT_TOLERANCE,
     INPAINT_GRADIENT_KEPT_PERCENTILE,
     INPAINT_GRADIENT_MAXIMUM_COLOR,
+    INPAINT_GRADIENT_MAXIMUM_EDGE_ERROR,
     INPAINT_GRADIENT_MAXIMUM_FIT_ERROR,
     INPAINT_GRADIENT_MAXIMUM_FLAT_SHARE,
     INPAINT_GRADIENT_MAXIMUM_GRAIN,
@@ -35,6 +38,7 @@ from ..model.constant import (
     INPAINT_OUTLINE_DARK_TONE,
     INPAINT_OUTLINE_EDGE,
     INPAINT_OUTLINE_MINIMUM_SHARE,
+    INPAINT_OUTLINE_MINIMUM_STROKE_RATIO,
     INPAINT_OUTLINE_MINIMUM_STROKE_SHARE,
     INPAINT_OUTLINE_MINIMUM_TONE,
     INPAINT_OUTLINE_REACH,
@@ -233,11 +237,42 @@ def _fill_dotted_gradient(crop: RgbImage, areas: _RegionWindow) -> bool:
     difference = np.abs(local[interior].mean(axis=2) - surface[interior].mean(axis=2))
     if float(np.median(difference)) > INPAINT_GRADIENT_MAXIMUM_INTERIOR_ERROR:
         return False
+    if not _continues_around(crop, surface, box, areas.pixels_per_point):
+        return False
     texture = _side_grain(crop.astype(np.float64) - surface, box)
     crop[box.y0 : box.y1, box.x0 : box.x1] = np.clip(
         surface[box.y0 : box.y1, box.x0 : box.x1] + texture, 0, 255
     )
     return True
+
+
+def _continues_around(
+    crop: RgbImage,
+    surface: NDArray[np.float64],
+    box: pymupdf.IRect,
+    pixels_per_point: float,
+) -> bool:
+    """Return whether a surface has the tone found just outside each side of a box.
+
+    Where it differs, the filled box would stand out as a rectangle.
+    """
+    height, width = crop.shape[:2]
+    kernel = max(3, round(INPAINT_GRADIENT_EDGE_BLUR * pixels_per_point) | 1)
+    tones = cv2.medianBlur(crop, kernel).mean(axis=2)
+    difference = np.abs(tones - surface.mean(axis=2))
+    depth = max(1, round(INPAINT_GRADIENT_EDGE_DEPTH * pixels_per_point))
+    rows, columns = slice(box.y0, box.y1), slice(box.x0, box.x1)
+    sides = (
+        difference[max(0, box.y0 - depth) : box.y0, columns],
+        difference[box.y1 : min(height, box.y1 + depth), columns],
+        difference[rows, max(0, box.x0 - depth) : box.x0],
+        difference[rows, box.x1 : min(width, box.x1 + depth)],
+    )
+    return all(
+        float(np.median(side)) <= INPAINT_GRADIENT_MAXIMUM_EDGE_ERROR
+        for side in sides
+        if side.size
+    )
 
 
 def _is_colored(pixels: NDArray[np.uint8]) -> bool:
@@ -302,6 +337,8 @@ def _fill_outlined_strokes(crop: RgbImage, areas: _RegionWindow) -> bool:
     # Letters leave paper between them, unlike a solid block of artwork.
     if not thick or sum(sizes) > INPAINT_MAXIMUM_INK_FRACTION * areas.region.get_area():
         return False
+    if _is_light_lettering(tones, areas.region, sum(sizes)):
+        return False
     # Strokes stand close together, so a neighbor does not count as a background.
     strong = np.isin(labels, thick).astype(np.uint8)
     # Leave out the edge of the strokes too, which fades on a coarse scan.
@@ -342,6 +379,21 @@ def _fill_outlined_strokes(crop: RgbImage, areas: _RegionWindow) -> bool:
     mask &= (ink == 0) | (glyphs > 0)
     crop[mask] = paper.astype(np.uint8)
     return True
+
+
+def _is_light_lettering(
+    tones: NDArray[np.floating], region: pymupdf.IRect, stroke_area: int
+) -> bool:
+    """Return whether the dark shapes are only the holes of light letters.
+
+    Letters like "O" in white on black enclose some black, which then looks like a
+    dark stroke with a light outline.
+    """
+    inside = tones[region.y0 : region.y1, region.x0 : region.x1]
+    if float(np.median(inside)) >= INPAINT_OUTLINE_DARK_TONE:
+        return False
+    light_area = int(np.count_nonzero(inside >= INPAINT_OUTLINE_MINIMUM_TONE))
+    return stroke_area < light_area * INPAINT_OUTLINE_MINIMUM_STROKE_RATIO
 
 
 def _outline_share(

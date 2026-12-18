@@ -472,7 +472,7 @@ def _fit_page_placement(
         use_ocr_bounds=use_ocr_bounds,
     )
     if enclosures is not None:
-        fit = _fit_enclosure(page, placement, enclosures, text, fonts, config, fit) or fit
+        fit = _fit_enclosure(page, placement, enclosures, text, fonts, config) or fit
     if fit is not None:
         return fit
     return _fit_compact_lettering(page, placement, text, fonts, config)
@@ -715,15 +715,10 @@ def _fit_enclosure(
     text: str,
     fonts: tuple[FontAsset, ...],
     config: Text2PdfConfig,
-    original: LetteringFit | None,
 ) -> LetteringFit | None:
-    # Keep the already resolved size whenever the complete block fits. Try
-    # different width/height combinations inside curved or irregular borders.
-    size = (
-        (original.actual_font_size if original else None)
-        or config.font_size
-        or placement.font_size
-    )
+    # Try different width/height combinations inside curved or irregular borders,
+    # for the wanted size when the planned box is too small for it.
+    size = config.font_size or placement.font_size
     minimum_scale = min(1.0, LAYOUT_MINIMUM_FONT_SIZE / size)
     best: LetteringFit | None = None
     best_size = 0.0

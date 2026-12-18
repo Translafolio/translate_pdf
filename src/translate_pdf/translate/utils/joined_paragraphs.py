@@ -1,7 +1,6 @@
 """Translate a paragraph that is printed in several columns as one text."""
 
 import re
-from itertools import pairwise
 
 from ...ocr2pdf.model.constant import INTERPOSED_REGION_KINDS
 from ...ocr2pdf.model.metadata import PageMetadata, TextMetadata
@@ -91,9 +90,8 @@ def _possible_breaks(
     breaks: list[tuple[int, int]] = []
     length = 0
     depth = 0
-    for match, following in pairwise([*pieces, None]):
-        if match is None:
-            break
+    # The last piece has none after it.
+    for match, following in zip(pieces, [*pieces[1:], None], strict=False):
         piece = match.group()
         if STYLE_TAG.fullmatch(piece):
             depth += -1 if piece.startswith("</") else 1
