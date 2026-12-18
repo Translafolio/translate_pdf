@@ -12,6 +12,7 @@ from ..model.constant import (
     ENCLOSURE_EDGE_INSET,
     ENCLOSURE_HEIGHT_FRACTIONS,
     ENCLOSURE_MAX_PIXELS,
+    ENCLOSURE_MINIMUM_COVERAGE,
     ENCLOSURE_PIXELS_PER_POINT,
 )
 from ..model.layout_placement import LayoutPlacement
@@ -152,13 +153,16 @@ def _interior(
     contours, _ = cv2.findContours(clear, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     outline = cv2.drawContours(np.zeros_like(clear), contours, -1, 1, cv2.FILLED)
     for r in regions:
-        if not bounds.contains(r):
+        inside = r & bounds
+        if inside.is_empty:
             return None
-        ys, xs = slice(r.y0 - y, r.y1 - y), slice(r.x0 - x, r.x1 - x)
-        if not outline[ys, xs].all():
+        ys = slice(inside.y0 - y, inside.y1 - y)
+        xs = slice(inside.x0 - x, inside.x1 - x)
+        enclosed = outline[ys, xs]
+        if enclosed.sum() < r.get_area() * ENCLOSURE_MINIMUM_COVERAGE:
             return None
         # Only the source lettering scheduled for erasure becomes usable space.
-        clear[ys, xs] = 1
+        clear[ys, xs] |= enclosed
     return bounds, clear
 
 

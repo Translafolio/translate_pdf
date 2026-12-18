@@ -1,3 +1,5 @@
+from .text_region_kind import TextRegionKind
+
 OCR2PDF_FEATURE_NAME = "ocr2pdf"
 STEP_FILE_NAME = "ocr2pdf.json"
 DEFAULT_OCR_WORKERS = 2
@@ -124,7 +126,7 @@ DETECTED_SKIPPED_LINE_MARGIN_RATIO = 0.25
 DETECTED_ADJACENT_LINE_GAP_RATIO = 1.0
 DETECTED_ADJACENT_LINE_MINIMUM_OVERLAP = 0.5
 # Raise when the box rules change, so cached OCR boxes are measured again.
-DETECTED_BOX_RULES_VERSION = 2
+DETECTED_BOX_RULES_VERSION = 3
 DETECTED_BOX_SETTINGS = {
     "line_overlap": DETECTED_LINE_MINIMUM_OVERLAP,
     "text_coverage": DETECTED_TEXT_MINIMUM_COVERAGE,
@@ -211,3 +213,106 @@ EXPECTED_SCRIPTS_BY_OCR_CODE: dict[str, tuple[str, ...]] = {
     "tha": ("THAI",),
 }
 DEFAULT_EXPECTED_SCRIPTS = ("LATIN",)
+
+# Roles a vision model may give a region. Document roles come from layout analysis.
+LLM_OCR_REGION_KINDS = (
+    TextRegionKind.DIALOGUE,
+    TextRegionKind.NARRATION,
+    TextRegionKind.SOUND_EFFECT,
+    TextRegionKind.SIGN,
+    TextRegionKind.LOGO,
+    TextRegionKind.WATERMARK,
+    TextRegionKind.OTHER,
+)
+
+# Document pages. Block classes of the layout engine and the roles they stand for.
+LAYOUT_CLASS_KINDS: dict[str, TextRegionKind] = {
+    "title": TextRegionKind.TITLE,
+    "section-header": TextRegionKind.HEADING,
+    "text": TextRegionKind.PARAGRAPH,
+    "list-item": TextRegionKind.LIST_ITEM,
+    "caption": TextRegionKind.CAPTION,
+    "footnote": TextRegionKind.FOOTNOTE,
+    "page-header": TextRegionKind.PAGE_HEADER,
+    "page-footer": TextRegionKind.PAGE_FOOTER,
+    "table": TextRegionKind.TABLE,
+    "formula": TextRegionKind.FORMULA,
+    "picture": TextRegionKind.FIGURE,
+}
+# Own text a document page needs to be read without OCR, however many drawings,
+# such as a plotted chart, it also holds.
+DOCUMENT_MINIMUM_NATIVE_CHARACTERS = 100
+# Share of the page that the picture of a scan covers.
+DOCUMENT_SCAN_COVERAGE = 0.5
+# Raise when the block rules change, so cached document pages are read again.
+DOCUMENT_BLOCK_RULES_VERSION = 1
+# Height of capitals and depth of tails, as shares of the font size.
+FRAGMENT_ASCENT_RATIO = 0.72
+FRAGMENT_DESCENT_RATIO = 0.22
+# Stands for a character whose code says nothing about what is printed.
+UNREADABLE_CHARACTER = "\ufffd"
+# Inline formulas. Thin horizontal rules up to this thick may be a fraction bar or
+# the top of a root; longer ones, in font sizes, belong to tables.
+FORMULA_RULE_MAXIMUM_THICKNESS = 1.2
+FORMULA_RULE_MINIMUM_LENGTH = 2.0
+FORMULA_RULE_MAXIMUM_LENGTH_RATIO = 8.0
+# Distances of the text over and under a rule from it, in font sizes.
+FORMULA_OVER_MAXIMUM_RATIO = 0.6
+# Full-size text closer to a rule than this is underlined, not divided by it.
+FORMULA_OVER_MINIMUM_RATIO = 0.18
+# How far over the baseline of its letter an accent may have its own.
+FORMULA_ACCENT_MAXIMUM_RISE_RATIO = 0.6
+FORMULA_UNDER_MINIMUM_RATIO = 0.35
+FORMULA_UNDER_MAXIMUM_RATIO = 1.2
+# A fraction bar is as long as its wider side, within this many points.
+FORMULA_RULE_OVERHANG = 3.0
+# TeX fonts for large operators, brackets and accents. Their characters carry
+# unrelated letters, so their text means nothing.
+FORMULA_EXTENSION_FONT_PATTERN = r"cmex|mathext|largesymbols|esint"
+# Runs whose baselines are this close, in font sizes, stand on the same row.
+ROW_BASELINE_TOLERANCE_RATIO = 0.3
+# Runs at most this share of the row's size, and moved off its baseline by at
+# least this share, are subscripts or superscripts.
+SCRIPT_MAXIMUM_SIZE_RATIO = 0.82
+SCRIPT_MINIMUM_SHIFT_RATIO = 0.06
+# Gap, in font sizes, that separates two words of a row. Scripts may stand further
+# from their letter, whose slant takes some room.
+ROW_WORD_GAP_RATIO = 0.18
+ROW_SCRIPT_GAP_RATIO = 0.35
+# Gap between two cells of a table or labels of a figure, in font sizes.
+TABLE_CELL_GAP_RATIO = 0.9
+# Rows with a wider gap than LINE_SPAN_MAXIMUM_GAP_RATIO hold separate cells. A
+# block where at least this share of the rows do is a grid, such as a table.
+GRID_MINIMUM_ROW_SHARE = 0.5
+# A block where at least this share of the rows stops short of its edge keeps its
+# lines, such as verse, an address or an algorithm.
+LINED_BLOCK_MINIMUM_SHORT_SHARE = 0.5
+# First-line indent, in font sizes, that starts a paragraph after a full stop.
+PARAGRAPH_FIRST_LINE_INDENT_RATIO = 0.8
+# Share of fixed-width characters that makes a block a code listing.
+CODE_MINIMUM_FIXED_WIDTH_SHARE = 0.8
+CODE_FONT_PATTERN = r"mono|courier|consol|menlo|cmtt|sftt|typewriter|inconsolata"
+# Bibliography entries start with their number and state a year.
+REFERENCE_ENTRY_PATTERN = r"^\s*\[\d{1,4}\]\s.*\b(?:1[89]|20)\d{2}\b"
+# Blocks that keep their source text: only their printed form is exact.
+UNTRANSLATED_REGION_KINDS = frozenset(
+    {TextRegionKind.FORMULA, TextRegionKind.CODE, TextRegionKind.REFERENCE}
+)
+DOCUMENT_REGION_KINDS = frozenset(TextRegionKind) - frozenset(LLM_OCR_REGION_KINDS)
+# Blocks that may stand between the two halves of a paragraph.
+INTERPOSED_REGION_KINDS = frozenset(
+    {
+        TextRegionKind.CAPTION,
+        TextRegionKind.FIGURE,
+        TextRegionKind.FOOTNOTE,
+        TextRegionKind.PAGE_FOOTER,
+        TextRegionKind.PAGE_HEADER,
+        TextRegionKind.TABLE,
+    }
+)
+# Fonts whose capitals stand for another alphabet, by the Unicode name of its letters.
+MATH_LETTER_FONTS = (
+    (r"ms[ab]m|bbm|bbold", "DOUBLE-STRUCK"),
+    (r"cmb?sy|eus[mb]|rsfs", "SCRIPT"),
+    (r"euf[mb]", "FRAKTUR"),
+)

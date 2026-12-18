@@ -9,6 +9,7 @@ from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
     Psycopg2ConnectionPool,
 )
+from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
@@ -28,6 +29,7 @@ from .utils.translation_sdk import TranslationSDK
 __all__ = [
     "ConnectionProvider",
     "DatabaseConfig",
+    "DocumentType",
     "GlossaryTermKind",
     "Language",
     "LlmConfig",

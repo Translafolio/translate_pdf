@@ -11,6 +11,7 @@ from typing import Protocol
 import pymupdf
 
 from ...ocr2pdf.model.constant import (
+    DOCUMENT_BLOCK_RULES_VERSION,
     EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
@@ -33,7 +34,12 @@ from ...shared.litellm.model.llm_config import LlmConfig
 from ...shared.output.model.constant import DOCUMENTS_DIRECTORY
 from ...shared.pdf.utils.validation import validate_pdf
 from ...shared.prompt_guard.model.constant import PROMPT_GUARD_SETTINGS
-from ...translate.model.constant import TRANSLATION_PROMPT_VERSION
+from ...translate.model.constant import (
+    DOCUMENT_CONTEXT_PROMPT,
+    DOCUMENT_TRANSLATION_PROMPT,
+    DOCUMENT_TRANSLATION_RULES_VERSION,
+    TRANSLATION_PROMPT_VERSION,
+)
 from ...translate.model.translation_provider_config import TranslationProviderConfig
 from ...translate.model.translation_provider_type import TranslationProviderType
 from ..model.constant import (
@@ -110,7 +116,7 @@ def build_final_pdf_cache_settings(
         "version": FINAL_PDF_CACHE_VERSION,
         "renderer": pymupdf.VersionBind,
         "source": sha256_file(source_pdf).hex(),
-        "document_type": DocumentType.MANGA,
+        "document_type": config.ocr.document_type,
         "ocr_provider": config.ocr_provider,
         "ocr": public_settings(config.ocr),
         "translation_provider": config.translation_provider,
@@ -131,6 +137,13 @@ def build_final_pdf_cache_settings(
             LAYOUT_PROMPT,
         ],
     }
+    if config.ocr.document_type is DocumentType.DOCUMENT:
+        settings["document_rules"] = [
+            DOCUMENT_BLOCK_RULES_VERSION,
+            DOCUMENT_TRANSLATION_RULES_VERSION,
+            DOCUMENT_TRANSLATION_PROMPT,
+            DOCUMENT_CONTEXT_PROMPT,
+        ]
     if config.skip_translation:
         # Added only when set, so translated documents keep their existing keys.
         settings["skip_translation"] = True

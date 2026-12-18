@@ -8,6 +8,7 @@ import pymupdf
 from litellm import ModelResponse
 from litellm.exceptions import APIError
 
+from ....shared.document.model.document_type import DocumentType
 from ....shared.image.utils.llm_image import (
     llm_image_part,
     render_llm_page_image,
@@ -32,6 +33,7 @@ from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
 from ...model.suspicious_read_reason import SuspiciousReadReason
 from ...utils.detected_boxes import snap_to_detected_lines
+from ...utils.document_page import has_own_text
 from ...utils.llm_ocr_response import (
     build_llm_ocr_region_response_format,
     build_llm_ocr_response_format,
@@ -46,6 +48,7 @@ from ...utils.suspicious_reads import (
     is_expected_script_reading,
 )
 from ..ocr_provider import OcrProvider
+from ..pymupdf4llm.py_mu_pdf4llm_provider import PyMuPDF4LLMProvider
 from ..rapidocr.rapidocr_provider import RapidOCRProvider
 
 logger = logging.getLogger(__name__)
@@ -131,6 +134,9 @@ class LlmOcrProvider(OcrProvider):
         ocr_config: OCRConfig,
     ) -> OcrResult:
         with pdf_runtime():
+            if ocr_config.document_type is DocumentType.DOCUMENT and has_own_text(page):
+                # The page states its text exactly, so no model has to read it.
+                return PyMuPDF4LLMProvider().extract_page(page, ocr_config)
             rect = page.rect
         page_bounds = BoundingBox(
             x=float(rect.x0),

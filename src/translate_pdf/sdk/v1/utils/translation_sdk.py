@@ -213,6 +213,7 @@ class TranslationSDK:
                     text2pdf_config,
                     self._config.translation,
                     layout_config=self._config.ocr.llm_ocr,
+                    document_type=self._config.ocr.document_type,
                     on_rendered_pdf=persist_pdf,
                     write_artifacts=write_artifacts,
                     run_path=run_path,
@@ -395,6 +396,7 @@ def _sdk_config_summary(
     return {
         "document": {
             "name": document_name,
+            "type": config.ocr.document_type.value,
             "sourceLanguage": config.source_language or config.ocr.ocr_language.value,
             "targetLanguage": config.target_language,
             "pages": None if config.pages is None else sorted(set(config.pages)),

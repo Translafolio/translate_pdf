@@ -2,8 +2,10 @@ import logging
 
 import pymupdf
 
+from ....shared.document.model.document_type import DocumentType
 from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
+from ...utils.document_page import has_own_text, read_document_page
 from ...utils.metadata import extract_text_metadata
 from .py_mu_pdf_page_provider import PyMuPDFPageProvider
 
@@ -20,6 +22,11 @@ class PyMuPDFProvider(PyMuPDFPageProvider):
         page: pymupdf.Page,
         ocr_config: OCRConfig,
     ) -> OcrResult:
+        if ocr_config.document_type is DocumentType.DOCUMENT:
+            page.remove_rotation()
+            if has_own_text(page):
+                # This engine finds no headings or tables; paragraphs still join.
+                return read_document_page(page, [])
         native_page = page.get_textpage(flags=pymupdf.TEXTFLAGS_TEXT)
         native_text = page.get_text(textpage=native_page)
         text, text_page, attempted = self._extract_page_text(

@@ -17,6 +17,7 @@ def summarize_app_config(config: AppConfig) -> dict[str, object]:
     return {
         "document": {
             "name": config.document_name,
+            "type": config.ocr.document_type.value,
             "sourceLanguage": config.source_language or config.ocr.ocr_language.value,
             "targetLanguage": config.target_language,
         },

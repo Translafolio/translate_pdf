@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from ...shared.document.model.document_type import DocumentType
 from ...shared.language.model.language import Language
 from .constant import DEFAULT_OCR_WORKERS
 from .llm_ocr_config import LlmOcrConfig
@@ -17,6 +18,8 @@ class OCRConfig:
         ocr_dpi: Rasterization resolution used by OCR providers.
         max_workers: Maximum concurrent OCR workers in the host process.
         llm_ocr: Vision model settings for the LLM OCR provider.
+        document_type: What the PDF holds. ``DOCUMENT`` reads and lays out papers,
+            reports and books by paragraph, heading, table cell and formula.
         minimum_extracted_text_length: Minimum native text before OCR is chosen.
         minimum_drawing_count_for_ocr: Drawing threshold that forces OCR.
         minimum_image_coverage_for_ocr: Image area fraction that forces OCR.
@@ -26,6 +29,7 @@ class OCRConfig:
     ocr_dpi: OCRDpi = OCRDpi.MEDIUM
     max_workers: int = DEFAULT_OCR_WORKERS
     llm_ocr: LlmOcrConfig = field(default_factory=LlmOcrConfig)
+    document_type: DocumentType = DocumentType.MANGA
 
     # A mostly raster page with less native text than this is a candidate for OCR.
     # This does not apply to pages whose drawings indicate outlined visual text.
@@ -43,6 +47,8 @@ class OCRConfig:
             raise TypeError("ocr_dpi must be an OCRDpi member")
         if not isinstance(self.llm_ocr, LlmOcrConfig):
             raise TypeError("llm_ocr must be an LlmOcrConfig instance")
+        if not isinstance(self.document_type, DocumentType):
+            raise TypeError("document_type must be a DocumentType member")
         if isinstance(self.max_workers, bool) or not isinstance(self.max_workers, int):
             raise TypeError("max_workers must be an integer")
         if self.max_workers < 1:

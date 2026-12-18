@@ -2,9 +2,8 @@ import json
 from math import isfinite
 from typing import cast
 
-from ..model.constant import LLM_OCR_NORMALIZED_PAGE_SIZE
+from ..model.constant import LLM_OCR_NORMALIZED_PAGE_SIZE, LLM_OCR_REGION_KINDS
 from ..model.metadata import BoundingBox, TextMetadata
-from ..model.text_region_kind import TextRegionKind
 from .text_region_kind import parse_text_region_kind
 
 
@@ -25,7 +24,7 @@ def build_llm_ocr_response_format() -> dict[str, object]:
                                 "text": {"type": "string", "minLength": 1},
                                 "kind": {
                                     "type": "string",
-                                    "enum": [kind.value for kind in TextRegionKind],
+                                    "enum": [kind.value for kind in LLM_OCR_REGION_KINDS],
                                 },
                                 "fontFamily": {"type": ["string", "null"]},
                                 "fontSize": {"type": "number", "exclusiveMinimum": 0},

@@ -91,7 +91,7 @@ def test_interior_finds_a_closed_component_and_rejects_ambiguous_regions() -> No
         np.full_like(pixels, 240), [pymupdf.IRect(7, 7, 10, 10)], "#f0f0f0"
     ) is None
     assert text_enclosures._interior(
-        pixels, [pymupdf.IRect(2, 7, 10, 10)], "#f0f0f0"
+        pixels, [pymupdf.IRect(0, 7, 7, 10)], "#f0f0f0"
     ) is None
     assert text_enclosures._interior(
         pixels, [pymupdf.IRect(30, 30, 33, 33)], "#f0f0f0"
@@ -167,6 +167,6 @@ def test_interior_requires_region_fill_and_one_shared_background_component() -> 
     concave[3:27, 3:27] = 240
     concave[9:27, 9:27] = 0
     assert text_enclosures._interior(
-        concave, [pymupdf.IRect(5, 5, 11, 11)], "#f0f0f0"
+        concave, [pymupdf.IRect(5, 5, 15, 15)], "#f0f0f0"
     ) is None
 

@@ -35,6 +35,7 @@ from ..model.text2pdf_error import Text2PdfError
 from ..model.text_line import TextLine
 from ..model.vertical_bounds import VerticalBounds
 from .debug_overlay import draw_debug_overlay
+from .document_rendering import render_document_page
 from .error_details import describe_text2pdf_error
 from .font_assets import load_font_assets
 from .font_evaluator import evaluate_page_fonts, resolve_font_llm_config
@@ -319,6 +320,13 @@ def _render_changed_page(
     *,
     measured_boxes: bool = False,
 ) -> dict[str, object]:
+    if document_type is DocumentType.DOCUMENT:
+        # Positions come from OCR, so no layout model is called.
+        plan = render_document_page(
+            page, ocr_page, translated_page, config, font_assets
+        )
+        plan["document_type"] = document_type.value
+        return plan
     if document_type.uses_visual_layout:
         plan = render_visual_page(
             page,

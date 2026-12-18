@@ -21,14 +21,8 @@ class LetteringEmphasisWriter(Protocol):
     ) -> None: ...
 
 
-def _lettering_css(
-    fonts: tuple[FontAsset, ...],
-    preferred_font_index: int,
-    placement: LayoutPlacement,
-    size: float,
-    color: str,
-    compact: bool,
-) -> str:
+def lettering_font_faces(fonts: tuple[FontAsset, ...]) -> str:
+    """Return CSS that names each font ``Lettering<index>``."""
     font_faces = ""
     for index, asset in enumerate(fonts):
         filename = asset.path.name.replace("\\", "\\\\").replace("'", "\\'")
@@ -39,14 +33,26 @@ def _lettering_css(
             for weight in ("normal", "bold")
             for style in ("normal", "italic")
         )
+    return font_faces
+
+
+def _lettering_css(
+    fonts: tuple[FontAsset, ...],
+    preferred_font_index: int,
+    placement: LayoutPlacement,
+    size: float,
+    color: str,
+    compact: bool,
+) -> str:
     font_order = (
         preferred_font_index,
         *(index for index in range(len(fonts)) if index != preferred_font_index),
     )
     font_stack = ", ".join(f"Lettering{index}" for index in font_order)
-    line_height = "line-height: 1;" if compact else ""
+    spacing = 1.0 if compact else placement.line_height
+    line_height = "" if spacing is None else f"line-height: {spacing:g};"
     return (
-        font_faces
+        lettering_font_faces(fonts)
         + f"* {{font-family: {font_stack}; font-size: {size:g}pt; color: {color};"
         f"{line_height}}}"
         f"body {{margin: 0; padding: 0; text-align: {placement.alignment};"

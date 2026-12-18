@@ -66,7 +66,7 @@ def test_ocr_step_outlines_every_box_in_the_color_of_its_kind(tmp_path: Path) ->
         for index, kind in enumerate(kinds)
     ]
     with pymupdf.open() as document:
-        document.new_page(width=220, height=140)
+        document.new_page(width=220, height=340)
         _draw(document, tmp_path, {1: PageMetadata(1, spans)}, {1: _plan()})
 
         for span in spans:

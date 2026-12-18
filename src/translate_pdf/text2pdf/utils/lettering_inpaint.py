@@ -16,9 +16,14 @@ from ..model.constant import (
     INPAINT_ENCLOSURE_MINIMUM_CHILDREN,
     INPAINT_ENCLOSURE_SPAN_FRACTION,
     INPAINT_FLAT_BACKGROUND_FRACTION,
+    INPAINT_GRADIENT_FLAT_PAPER_PERCENTILE,
+    INPAINT_GRADIENT_FLAT_TOLERANCE,
     INPAINT_GRADIENT_KEPT_PERCENTILE,
+    INPAINT_GRADIENT_MAXIMUM_COLOR,
     INPAINT_GRADIENT_MAXIMUM_FIT_ERROR,
+    INPAINT_GRADIENT_MAXIMUM_FLAT_SHARE,
     INPAINT_GRADIENT_MAXIMUM_GRAIN,
+    INPAINT_GRADIENT_MAXIMUM_INTERIOR_ERROR,
     INPAINT_GRADIENT_MINIMUM_GRAIN,
     INPAINT_GRADIENT_MINIMUM_RANGE,
     INPAINT_GRADIENT_PADDING,
@@ -27,6 +32,13 @@ from ..model.constant import (
     INPAINT_MAXIMUM_INK_FRACTION,
     INPAINT_MAXIMUM_SLACK,
     INPAINT_MINIMUM_SLACK,
+    INPAINT_OUTLINE_DARK_TONE,
+    INPAINT_OUTLINE_EDGE,
+    INPAINT_OUTLINE_MINIMUM_SHARE,
+    INPAINT_OUTLINE_MINIMUM_STROKE_SHARE,
+    INPAINT_OUTLINE_MINIMUM_TONE,
+    INPAINT_OUTLINE_REACH,
+    INPAINT_OUTLINE_WIDTH,
     INPAINT_PIXELS_PER_POINT,
     INPAINT_RADIUS,
     INPAINT_SLACK_RATIO,
@@ -134,7 +146,12 @@ def _erase_region(
         return True, window
     reach_pixels = crop[reach.y0 : reach.y1, reach.x0 : reach.x1].reshape(-1, 3)
     background = np.median(reach_pixels, axis=0).astype(np.int16)
-    distance = np.abs(crop.astype(np.int16) - background).max(axis=2)
+    difference = background - crop.astype(np.int16)
+    if background.mean() > 128 and _is_colored(reach_pixels):
+        # Light patterns on colored paper, such as stripes, are not lettering.
+        distance = difference.max(axis=2)
+    else:
+        distance = np.abs(difference).max(axis=2)
     ink = (distance > INPAINT_INK_TOLERANCE).astype(np.uint8)
     count, raw_labels, stats, centroids = cv2.connectedComponentsWithStats(
         ink, connectivity=8, ltype=cv2.CV_32S
@@ -142,10 +159,12 @@ def _erase_region(
     # CV_32S is int32; OpenCV's stubs allow floating-point labels too.
     labels = cast(NDArray[np.int32], raw_labels)
     if _is_screentone(labels, stats, areas):
-        return (True, window) if _copy_texture(image, areas) else (False, None)
+        if _copy_texture(image, areas) or _fill_outlined_strokes(crop, areas):
+            return True, window
+        return False, None
     region_ink = ink[region.y0 : region.y1, region.x0 : region.x1]
     if float(region_ink.mean()) > INPAINT_MAXIMUM_INK_FRACTION:
-        return False, None
+        return (True, window) if _fill_outlined_strokes(crop, areas) else (False, None)
     lettering = _lettering_labels(count, stats, centroids, region, reach)
     if not lettering:
         return True, None
@@ -159,7 +178,7 @@ def _erase_region(
     )
     if flat:
         crop[mask > 0] = background.astype(np.uint8)
-    else:
+    elif not _fill_outlined_strokes(crop, areas):
         crop[:] = cv2.inpaint(crop, mask, INPAINT_RADIUS, cv2.INPAINT_TELEA)
     return True, window
 
@@ -167,12 +186,15 @@ def _erase_region(
 def _fill_dotted_gradient(crop: RgbImage, areas: _RegionWindow) -> bool:
     """Refill the erase box of a dotted gradient with a fitted, grained surface.
 
-    Return False, changing nothing, when the surroundings are not one gradient.
+    Return False, changing nothing, when the surroundings are not one gradient or
+    the box does not continue it.
     """
     region, reach = areas.region, areas.reach
     height, width = crop.shape[:2]
+    if _has_flat_paper(crop, region):
+        return False
     ring = _area_mask(crop.shape[:2], reach) & ~_area_mask(crop.shape[:2], region)
-    if not ring.any():
+    if not ring.any() or _is_colored(crop[ring]):
         return False
     # A median wider than a glyph keeps the gradient and drops grain and ink.
     kernel = max(3, (max(region.width, region.height) // 2) | 1)
@@ -207,11 +229,29 @@ def _fill_dotted_gradient(crop: RgbImage, areas: _RegionWindow) -> bool:
         values = crop[rows, columns, channel].astype(np.float64)
         coefficients, *_ = np.linalg.lstsq(surroundings, values, rcond=None)
         surface[:, :, channel] = (every @ coefficients).reshape(height, width)
+    interior = (slice(region.y0, region.y1), slice(region.x0, region.x1))
+    difference = np.abs(local[interior].mean(axis=2) - surface[interior].mean(axis=2))
+    if float(np.median(difference)) > INPAINT_GRADIENT_MAXIMUM_INTERIOR_ERROR:
+        return False
     texture = _side_grain(crop.astype(np.float64) - surface, box)
     crop[box.y0 : box.y1, box.x0 : box.x1] = np.clip(
         surface[box.y0 : box.y1, box.x0 : box.x1] + texture, 0, 255
     )
     return True
+
+
+def _is_colored(pixels: NDArray[np.uint8]) -> bool:
+    """Return whether a place is printed in color, where tones are not dotted."""
+    spread = pixels.max(axis=1).astype(np.int16) - pixels.min(axis=1)
+    return float(np.median(spread)) > INPAINT_GRADIENT_MAXIMUM_COLOR
+
+
+def _has_flat_paper(crop: RgbImage, region: pymupdf.IRect) -> bool:
+    """Return whether one even tone fills most of the box behind its lettering."""
+    tones = crop[region.y0 : region.y1, region.x0 : region.x1].mean(axis=2)
+    paper = np.percentile(tones, INPAINT_GRADIENT_FLAT_PAPER_PERCENTILE)
+    near = np.abs(tones - paper) <= INPAINT_GRADIENT_FLAT_TOLERANCE
+    return float(near.mean()) > INPAINT_GRADIENT_MAXIMUM_FLAT_SHARE
 
 
 def _surface_terms(
@@ -238,6 +278,99 @@ def _side_grain(grain: NDArray[np.float64], box: pymupdf.IRect) -> NDArray[np.fl
     if not sides:
         return np.zeros((box.height, box.width, grain.shape[2]))
     return min(sides, key=lambda side: float(np.percentile(np.abs(side), 99)))
+
+
+def _fill_outlined_strokes(crop: RgbImage, areas: _RegionWindow) -> bool:
+    """Paint over dark strokes drawn with a light outline.
+
+    The outline stays where it blends into light surroundings. On dark ones it
+    would show the shape of the old letters, so it goes with them. Return False, changing nothing, when the lettering has no such outline.
+    """
+    scale = areas.pixels_per_point
+    tones = crop.mean(axis=2)
+    ink = (tones < INPAINT_OUTLINE_MINIMUM_TONE - INPAINT_INK_TOLERANCE).astype(np.uint8)
+    count, raw_labels, raw_stats, raw_centroids = cv2.connectedComponentsWithStats(
+        ink, connectivity=8, ltype=cv2.CV_32S
+    )
+    labels = cast(NDArray[np.int32], raw_labels)
+    stats = cast(NDArray[np.int32], raw_stats)
+    centroids = cast(NDArray[np.float64], raw_centroids)
+    dot = (INPAINT_TONE_DOT_SIZE * scale) ** 2
+    strokes = _lettering_labels(count, stats, centroids, areas.region, areas.reach)
+    thick = [label for label in strokes if int(stats[label][cv2.CC_STAT_AREA]) > dot]
+    sizes = [int(stats[label][cv2.CC_STAT_AREA]) for label in thick]
+    # Letters leave paper between them, unlike a solid block of artwork.
+    if not thick or sum(sizes) > INPAINT_MAXIMUM_INK_FRACTION * areas.region.get_area():
+        return False
+    # Strokes stand close together, so a neighbor does not count as a background.
+    strong = np.isin(labels, thick).astype(np.uint8)
+    # Leave out the edge of the strokes too, which fades on a coarse scan.
+    others = cv2.dilate(strong, _disc(INPAINT_OUTLINE_EDGE * scale)) > 0
+    around = cv2.dilate(strong, _disc(INPAINT_OUTLINE_WIDTH * scale)) > 0
+    around &= ~others & (tones >= INPAINT_OUTLINE_MINIMUM_TONE)
+    if not around.any():
+        return False
+    paper = np.median(crop[around], axis=0)
+    light = np.abs(crop - paper).max(axis=2) <= INPAINT_INK_TOLERANCE
+    shares = [_outline_share(labels, light, label, stats, others, scale) for label in thick]
+    if float(np.average(shares, weights=sizes)) < INPAINT_OUTLINE_MINIMUM_SHARE:
+        return False
+    outlined = [
+        label
+        for label, share in zip(thick, shares, strict=True)
+        if share >= INPAINT_OUTLINE_MINIMUM_STROKE_SHARE
+    ]
+    large = np.isin(labels, outlined).astype(np.uint8)
+    near = cv2.dilate(large, _disc(INPAINT_OUTLINE_REACH * scale))
+    # Readings printed beside the text may lie just outside its box.
+    small = [
+        label
+        for label in np.unique(labels[near > 0]).tolist()
+        if label
+        and int(stats[label][cv2.CC_STAT_AREA]) <= dot
+        and near[labels == label].all()
+    ]
+    glyphs = np.isin(labels, outlined + small).astype(np.uint8)
+    letters = glyphs | (cv2.dilate(glyphs, _disc(INPAINT_OUTLINE_REACH * scale)) & light)
+    beyond = cv2.dilate(letters, _disc(INPAINT_OUTLINE_REACH * scale)) > 0
+    letters = cv2.dilate(letters, _disc(INPAINT_OUTLINE_EDGE * scale))
+    beyond &= letters == 0
+    if beyond.any() and float(np.median(tones[beyond])) < INPAINT_OUTLINE_DARK_TONE:
+        crop[:] = cv2.inpaint(crop, letters, INPAINT_RADIUS, cv2.INPAINT_TELEA)
+        return True
+    mask = np.asarray(cv2.dilate(glyphs, _disc(INPAINT_OUTLINE_WIDTH * scale)), np.bool_)
+    mask &= (ink == 0) | (glyphs > 0)
+    crop[mask] = paper.astype(np.uint8)
+    return True
+
+
+def _outline_share(
+    labels: NDArray[np.int32],
+    light: NDArray[np.bool_],
+    label: int,
+    stats: NDArray[np.int32],
+    others: NDArray[np.bool_],
+    scale: float,
+) -> float:
+    """Return how much of the background just around a stroke is its outline."""
+    radius = max(1, round(INPAINT_OUTLINE_WIDTH * scale))
+    x, y, width, height = (int(value) for value in stats[label][:4])
+    area = (
+        slice(max(0, y - radius - 1), y + height + radius + 1),
+        slice(max(0, x - radius - 1), x + width + radius + 1),
+    )
+    stroke = (labels[area] == label).astype(np.uint8)
+    ring = (cv2.dilate(stroke, _disc(radius)) > 0) & ~others[area]
+    if not ring.any():
+        return 1.0
+    return float(np.mean(light[area][ring]))
+
+
+def _disc(radius: float) -> NDArray[np.uint8]:
+    size = 2 * max(1, round(radius)) + 1
+    return np.asarray(
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)), dtype=np.uint8
+    )
 
 
 def _is_screentone(

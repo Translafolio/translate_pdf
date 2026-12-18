@@ -13,6 +13,7 @@ from ..model.constant import (
     DETECTED_LINE_MINIMUM_OVERLAP,
     DETECTED_SKIPPED_LINE_MARGIN_RATIO,
     DETECTED_TEXT_MINIMUM_COVERAGE,
+    VERTICAL_LINE_MINIMUM_ASPECT,
 )
 from ..model.metadata import BoundingBox, TextMetadata, TextSpan
 
@@ -132,7 +133,9 @@ def _snap(span: TextMetadata, lines: list[TextSpan]) -> TextMetadata:
         if line["size"] >= thickest * DETECTED_LETTERING_MINIMUM_RATIO
     )
     if _has_punctuation_line(span.text) or _has_unmeasured_line(span.text, lines):
-        bounds = _cover_skipped_line(bounds, _rect(span.bounding_box), size)
+        bounds = _cover_skipped_line(
+            bounds, _rect(span.bounding_box), size, vertical=_reads_vertically(lines)
+        )
     return replace(
         span,
         font_size=f"{size:.3g}px",
@@ -140,8 +143,30 @@ def _snap(span: TextMetadata, lines: list[TextSpan]) -> TextMetadata:
     )
 
 
+def _reads_vertically(lines: list[TextSpan]) -> bool:
+    """Return whether the measured lines are columns.
+
+    The shape of the whole block does not tell: many short columns side by side
+    are wider than tall. A lone character is about square, so only longer lines
+    vote, and the block's shape decides when none do or the votes are even.
+    """
+    columns = rows = 0
+    bounds = pymupdf.Rect(lines[0]["bbox"])
+    for line in lines:
+        box = pymupdf.Rect(line["bbox"])
+        bounds |= box
+        characters = _character_count(line["text"])
+        if box.height >= box.width * VERTICAL_LINE_MINIMUM_ASPECT:
+            columns += characters
+        elif box.width >= box.height * VERTICAL_LINE_MINIMUM_ASPECT:
+            rows += characters
+    if columns == rows:
+        return bounds.height > bounds.width
+    return columns > rows
+
+
 def _cover_skipped_line(
-    measured: pymupdf.Rect, estimate: pymupdf.Rect, size: float
+    measured: pymupdf.Rect, estimate: pymupdf.Rect, size: float, *, vertical: bool
 ) -> pymupdf.Rect:
     """Extend toward the model box, beside columns or below horizontal lines.
 
@@ -150,7 +175,7 @@ def _cover_skipped_line(
     into a neighboring region.
     """
     reach = size * DETECTED_SKIPPED_LINE_MARGIN_RATIO
-    if measured.height > measured.width:
+    if vertical:
         return pymupdf.Rect(
             min(measured.x0, estimate.x0 - reach),
             measured.y0,

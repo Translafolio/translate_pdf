@@ -12,6 +12,7 @@ import pymupdf
 
 from ....ocr2pdf.model.constant import (
     DETECTED_BOX_SETTINGS,
+    DOCUMENT_BLOCK_RULES_VERSION,
     EXPECTED_SCRIPTS_BY_OCR_CODE,
     LLM_OCR_BAND_SETTINGS,
     LLM_OCR_BAND_USER_PROMPT,
@@ -30,6 +31,7 @@ from ....ocr2pdf.utils.text_region_kind import (
     serialize_text_region_kind,
 )
 from ...config.database import open_connection
+from ...document.model.document_type import DocumentType
 from ...glossary.model.constant import GLOSSARY_CORRECTION_SETTINGS
 from ...image.model.constant import LLM_IMAGE_SETTINGS
 from ...model.document import Document
@@ -64,8 +66,12 @@ def hash_ocr_configuration(
     config_payload: dict[str, object] = {
         field.name: getattr(ocr_config, field.name)
         for field in fields(ocr_config)
-        if field.name not in {"max_workers", "llm_ocr"}
+        if field.name not in {"max_workers", "llm_ocr", "document_type"}
     }
+    if ocr_config.document_type is DocumentType.DOCUMENT:
+        # Added only when set, so comics keep their cache keys.
+        config_payload["document_type"] = ocr_config.document_type.value
+        config_payload["document_blocks"] = DOCUMENT_BLOCK_RULES_VERSION
     if provider_name not in {
         OcrProviderType.PYMUPDF,
         OcrProviderType.PYMUPDF4LLM,
