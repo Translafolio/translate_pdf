@@ -20,6 +20,9 @@ class LlmConfig:
         context_window_tokens: Optional model input context limit.
         max_output_tokens: Optional model output limit.
         api_key: Optional provider credential, excluded from repr and metadata.
+        verify_tls: Whether the endpoint's TLS certificate is checked. Turning it
+            off exposes the credential and page content to interception.
+        follow_redirects: Whether the endpoint may redirect requests elsewhere.
     """
 
     model: LlmModelId
@@ -27,6 +30,8 @@ class LlmConfig:
     context_window_tokens: int | None = None
     max_output_tokens: int | None = None
     api_key: str | None = field(default=None, repr=False, compare=False)
+    verify_tls: bool = True
+    follow_redirects: bool = True
 
     def __post_init__(self) -> None:
         """Normalize enum model choices and validate all configured values."""
@@ -40,6 +45,10 @@ class LlmConfig:
             not isinstance(self.api_key, str) or not self.api_key.strip()
         ):
             raise ValueError("API_KEY_LLM must be a non-empty string or null")
+        if not isinstance(self.verify_tls, bool):
+            raise TypeError("verify_tls must be a boolean")
+        if not isinstance(self.follow_redirects, bool):
+            raise TypeError("follow_redirects must be a boolean")
         _validate_token_limit("context_window_tokens", self.context_window_tokens)
         _validate_token_limit("max_output_tokens", self.max_output_tokens)
         _validate_context_window(
@@ -60,12 +69,17 @@ class LlmConfig:
     @property
     def public_settings(self) -> dict[str, object]:
         """Return cache-safe settings without provider credentials."""
-        return {
+        settings: dict[str, object] = {
             "model": self.model,
             "api_base": self.resolved_api_base,
             "context_window_tokens": self.context_window_tokens,
             "max_output_tokens": self.max_output_tokens,
         }
+        if not self.verify_tls:
+            # Added only when off, so verified models keep their cache keys and
+            # never reuse a response that could have been tampered with.
+            settings["verify_tls"] = False
+        return settings
 
 
 def _validate_required_text(setting_name: str, value: str) -> None:

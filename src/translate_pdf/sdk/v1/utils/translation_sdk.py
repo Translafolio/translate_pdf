@@ -48,6 +48,15 @@ from translate_pdf.shared.pdf.model.constant import (
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
 from translate_pdf.shared.pdf.utils.page_selection import select_pdf_pages
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
+from translate_pdf.shared.progress.model.run_event import (
+    RunEvent,
+    RunEventKind,
+    RunEventListener,
+)
+from translate_pdf.shared.progress.utils.run_progress import (
+    report_event,
+    use_event_listener,
+)
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.utils.series_match import find_series_by_name
 from translate_pdf.shared.series.utils.series_resolution import (
@@ -101,6 +110,7 @@ class TranslationSDK:
         file_name: str | None = None,
         artifact_directory: Path | None = None,
         write_artifacts: bool = False,
+        on_event: RunEventListener | None = None,
     ) -> TranslationResult:
         """Translate one PDF and return its bytes; no job is scheduled.
 
@@ -114,6 +124,9 @@ class TranslationSDK:
             artifact_directory: Optional directory for exported run artifacts.
             write_artifacts: Whether to retain intermediate OCR and translation
                 artifacts; requires ``artifact_directory``.
+            on_event: Optional function called with each ``RunEvent``, in order
+                and from the calling thread. An exception it raises stops the
+                translation.
 
         Returns:
             The rendered PDF bytes, page count, cache status, and database IDs.
@@ -143,7 +156,10 @@ class TranslationSDK:
                 output_path=output_directory,
             )
 
-            with use_connection_provider(self._connection_provider):
+            with (
+                use_connection_provider(self._connection_provider),
+                use_event_listener(on_event),
+            ):
                 series_match = resolve_document_series(input_path, self._config.series)
                 glossary = self._load_glossary(series_match)
                 ocr_terms = self._load_ocr_terms(series_match)
@@ -169,12 +185,14 @@ class TranslationSDK:
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)
                     if cached is not None:
+                        report_event(RunEvent(RunEventKind.CACHE_HIT))
                         return TranslationResult(
                             content=cached.content,
                             page_count=cached.page_count,
                             document_id=None,
                             run_id=None,
                             cache_hit=True,
+                            cache_key=cache_key,
                         )
 
                 ocr_result = self._run_ocr(
@@ -226,7 +244,18 @@ class TranslationSDK:
                     document_id=ocr_result.document_id,
                     run_id=ocr_result.run_id,
                     cache_hit=False,
+                    cache_key=cache_key,
                 )
+
+    def load_pdf(self, cache_key: str) -> bytes | None:
+        """Return a stored translated PDF, or None when it is missing or damaged.
+
+        Args:
+            cache_key: The ``cache_key`` of an earlier ``TranslationResult``.
+        """
+        with use_connection_provider(self._connection_provider):
+            cached = load_cached_final_pdf(cache_key)
+        return None if cached is None else cached.content
 
     def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
         """Register a series, or add alternative titles to a registered one.

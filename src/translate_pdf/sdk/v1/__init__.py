@@ -1,6 +1,7 @@
 """Stable version 1 public API for Translate PDF SDK consumers."""
 
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
+from translate_pdf.ocr2pdf.model.llm_ocr_response_error import LlmOcrResponseError
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_dpi import OCRDpi
 from translate_pdf.ocr2pdf.model.ocr_provider_type import OcrProviderType
@@ -14,12 +15,24 @@ from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermK
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
 from translate_pdf.shared.litellm.model.llm_model import LlmModel
+from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.validation import validate_pdf
+from translate_pdf.shared.progress.model.run_event import (
+    RunEvent,
+    RunEventKind,
+    RunEventListener,
+    RunStep,
+)
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
+from translate_pdf.text2pdf.model.text2pdf_error import Text2PdfError
 from translate_pdf.translate.model.translation_provider_config import (
     TranslationProviderConfig,
 )
 from translate_pdf.translate.model.translation_provider_type import (
     TranslationProviderType,
+)
+from translate_pdf.translate.model.translation_request_error import (
+    TranslationRequestError,
 )
 
 from .model.sdk_config import SdkConfig
@@ -36,14 +49,23 @@ __all__ = [
     "LlmModel",
     "LlmModelId",
     "LlmOcrConfig",
+    "LlmOcrResponseError",
     "OCRConfig",
     "OCRDpi",
     "OcrProviderType",
+    "PdfValidationError",
     "Psycopg2ConnectionPool",
+    "RunEvent",
+    "RunEventKind",
+    "RunEventListener",
+    "RunStep",
     "SdkConfig",
     "Text2PdfConfig",
+    "Text2PdfError",
     "TranslationProviderConfig",
     "TranslationProviderType",
+    "TranslationRequestError",
     "TranslationResult",
     "TranslationSDK",
+    "validate_pdf",
 ]

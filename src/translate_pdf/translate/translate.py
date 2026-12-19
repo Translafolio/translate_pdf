@@ -35,6 +35,8 @@ from ..shared.glossary.utils.term_matching import select_page_terms
 from ..shared.language.utils.language_tag import normalize_source_language
 from ..shared.litellm.utils.payload import compact_json
 from ..shared.litellm.utils.token_usage import TokenUsageCollector, track_token_usage
+from ..shared.progress.model.run_event import RunStep
+from ..shared.progress.utils.run_progress import StepProgress
 from ..shared.prompt_guard.model.constant import INSTRUCTION_SPAN_PROMPT
 from ..shared.prompt_guard.utils.instruction_detection import (
     guarded_prompt_version,
@@ -694,6 +696,8 @@ def _run_translate_step(
     )
     cached_pages = 0
     translated_pages = 0
+    step_progress = StepProgress(run_id, RunStep.TRANSLATION)
+    step_progress.start(len(ocr_step.data))
     try:
         page_sources = get_translation_page_sources(ocr_step.document_id)
         _validate_translation_sources(ocr_step, page_sources)
@@ -710,6 +714,7 @@ def _run_translate_step(
             no_cache,
             skip_translation=skip_translation,
             glossary=glossary,
+            step_progress=step_progress,
         )
 
         result = write_translation_metadata(
@@ -741,6 +746,7 @@ def _run_translate_step(
             token_usage=token_usage.snapshot(),
             write_artifacts=write_artifacts,
         )
+        step_progress.fail(error)
         raise
     write_translation_step_report(
         run_id,
@@ -754,6 +760,7 @@ def _run_translate_step(
         token_usage=token_usage.snapshot(),
         write_artifacts=write_artifacts,
     )
+    step_progress.complete()
     logger.info(
         "Translation completed pages: %s cached_pages: %s translated_pages: %s "
         "elapsed_seconds: %.3f output: %s",
@@ -811,6 +818,7 @@ def _translate_run_pages(
     *,
     skip_translation: bool = False,
     glossary: Sequence[GlossaryTerm] = (),
+    step_progress: StepProgress | None = None,
 ) -> tuple[list[TranslatedPageMetadata], int, int]:
     pages: list[TranslatedPageMetadata] = []
     cached_pages = 0
@@ -820,6 +828,8 @@ def _translate_run_pages(
             # The translation table is neither read nor written for skipped pages.
             logger.info("Translation skipped page: %s", page.page)
             pages.append(_build_translated_page(page, {}, {}))
+            if step_progress is not None:
+                step_progress.complete_page(page.page)
             continue
         translated_page, was_cached = _translate_run_page(
             page,
@@ -843,6 +853,8 @@ def _translate_run_pages(
             cached_pages += 1
         else:
             translated_pages += 1
+        if step_progress is not None:
+            step_progress.complete_page(page.page, cached=was_cached)
     return pages, cached_pages, translated_pages
 
 

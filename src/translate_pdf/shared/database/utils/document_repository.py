@@ -172,15 +172,9 @@ def load_cached_pages(
             """
             SELECT page_number, page_content, content_sha256,
                    extraction_method, page_metadata
-            FROM document_pages
+            FROM document_page_cache
             WHERE document_id = %s
               AND extraction_config_sha256 = %s
-              AND extraction_status = 'COMPLETED'
-              AND quality_status = 'PASSED'
-              AND page_content IS NOT NULL
-              AND content_sha256 IS NOT NULL
-              AND extraction_method IS NOT NULL
-              AND page_metadata IS NOT NULL
             ORDER BY page_number
             """,
             (document_id, extraction_config_sha256),
@@ -261,9 +255,38 @@ def save_page_extraction(
     quality_status: ExtractionQuality,
     metadata: PageMetadata,
 ) -> None:
+    """Store a page as the document's latest, and cache it for its OCR settings.
+
+    Only pages that passed the quality check are cached for reuse.
+    """
     content_sha256 = hashlib.sha256(page_content.encode("utf-8")).digest()
     page_metadata = json.dumps(_page_metadata_to_dict(metadata), ensure_ascii=False)
     with open_connection() as connection, connection.cursor() as cursor:
+        if quality_status is ExtractionQuality.PASSED:
+            cursor.execute(
+                """
+                INSERT INTO document_page_cache (
+                    document_id, page_number, extraction_config_sha256,
+                    page_content, content_sha256, extraction_method, page_metadata
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (document_id, extraction_config_sha256, page_number)
+                DO UPDATE SET
+                    page_content = EXCLUDED.page_content,
+                    content_sha256 = EXCLUDED.content_sha256,
+                    extraction_method = EXCLUDED.extraction_method,
+                    page_metadata = EXCLUDED.page_metadata
+                """,
+                (
+                    document_id,
+                    page_number,
+                    extraction_config_sha256,
+                    page_content,
+                    content_sha256,
+                    extraction_method.value,
+                    page_metadata,
+                ),
+            )
         cursor.execute(
             """
             UPDATE document_pages

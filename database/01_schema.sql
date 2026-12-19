@@ -360,6 +360,49 @@ CREATE TRIGGER trg_document_pages_updated_at
 
 
 -- =============================================
+-- DOCUMENT PAGE CACHE
+-- One reusable extraction per page and OCR configuration. document_pages keeps
+-- only the latest one, which translations refer to, so documents read with
+-- several OCR configurations need their results kept apart here.
+-- =============================================
+
+CREATE TABLE IF NOT EXISTS document_page_cache (
+    document_id BIGINT NOT NULL,
+    extraction_config_sha256 BYTEA NOT NULL,
+    page_number INTEGER NOT NULL,
+    page_content TEXT NOT NULL,
+    content_sha256 BYTEA NOT NULL,
+    extraction_method page_extraction_method NOT NULL,
+    page_metadata JSONB NOT NULL,
+    created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (document_id, extraction_config_sha256, page_number),
+
+    CONSTRAINT chk_page_cache_number
+        CHECK (page_number > 0),
+
+    CONSTRAINT chk_page_cache_config_sha256_len
+        CHECK (octet_length(extraction_config_sha256) = 32),
+
+    CONSTRAINT chk_page_cache_content_sha256_len
+        CHECK (octet_length(content_sha256) = 32),
+
+    CONSTRAINT fk_page_cache_document
+        FOREIGN KEY (document_id)
+        REFERENCES documents (id)
+        ON DELETE CASCADE
+);
+
+DROP TRIGGER IF EXISTS trg_document_page_cache_updated_at ON document_page_cache;
+CREATE TRIGGER trg_document_page_cache_updated_at
+    BEFORE UPDATE ON document_page_cache
+    FOR EACH ROW
+    WHEN (OLD.* IS DISTINCT FROM NEW.*)
+    EXECUTE FUNCTION set_updated_at();
+
+
+-- =============================================
 -- LANGUAGES
 -- =============================================
 
@@ -615,6 +658,10 @@ GRANT SELECT, INSERT, UPDATE
 
 GRANT SELECT, INSERT, UPDATE
     ON document_pages
+    TO :"app_user";
+
+GRANT SELECT, INSERT, UPDATE
+    ON document_page_cache
     TO :"app_user";
 
 GRANT SELECT, INSERT, UPDATE

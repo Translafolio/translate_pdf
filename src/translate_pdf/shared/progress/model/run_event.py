@@ -1,0 +1,52 @@
+"""Progress events reported while one document is processed."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class RunEventKind(StrEnum):
+    """What happened in a run."""
+
+    CACHE_HIT = "cache_hit"
+    RUN_STARTED = "run_started"
+    STEP_STARTED = "step_started"
+    PAGE_COMPLETED = "page_completed"
+    STEP_COMPLETED = "step_completed"
+    STEP_FAILED = "step_failed"
+
+
+class RunStep(StrEnum):
+    """Processing steps, in the order they run."""
+
+    OCR = "ocr2pdf"
+    TRANSLATION = "translate"
+    RENDERING = "text2pdf"
+
+
+@dataclass(frozen=True)
+class RunEvent:
+    """One progress event, which never holds document text.
+
+    Attributes:
+        kind: What happened.
+        run_id: PostgreSQL processing run ID, or null for a final PDF cache hit.
+        step: The step the event belongs to, or null for run-level events.
+        page: The 1-based page that was completed, on page events.
+        completed_pages: Pages the step has finished so far, cached ones included.
+        cached_pages: How many of the completed pages came from the cache.
+        total_pages: Pages the step has to process.
+        error_type: Exception class name, on a failed step.
+    """
+
+    kind: RunEventKind
+    run_id: int | None = None
+    step: RunStep | None = None
+    page: int | None = None
+    completed_pages: int | None = None
+    cached_pages: int | None = None
+    total_pages: int | None = None
+    error_type: str | None = None
+
+
+type RunEventListener = Callable[[RunEvent], None]
