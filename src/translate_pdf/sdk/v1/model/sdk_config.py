@@ -39,6 +39,9 @@ class SdkConfig:
         pages: Optional 1-based page numbers to translate, such as
             ``(6, 14, 16)``. The result holds only those pages, in page order.
             None translates every page.
+        guess_series: Whether to guess the series when ``series`` is omitted.
+            Turn it off when several users share the database: otherwise one
+            user's series and glossary can be applied to another's document.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR
@@ -54,6 +57,7 @@ class SdkConfig:
     skip_translation: bool = False
     series: str | None = None
     pages: tuple[int, ...] | None = None
+    guess_series: bool = True
 
     def __post_init__(self) -> None:
         """Validate settings and reject values with incompatible types."""
@@ -77,6 +81,8 @@ class SdkConfig:
             raise TypeError("no_cache must be a boolean")
         if not isinstance(self.skip_translation, bool):
             raise TypeError("skip_translation must be a boolean")
+        if not isinstance(self.guess_series, bool):
+            raise TypeError("guess_series must be a boolean")
         if self.series is not None:
             if not isinstance(self.series, str):
                 raise TypeError("series must be a string or None")

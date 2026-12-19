@@ -160,7 +160,12 @@ class TranslationSDK:
                 use_connection_provider(self._connection_provider),
                 use_event_listener(on_event),
             ):
-                series_match = resolve_document_series(input_path, self._config.series)
+                may_guess_series = self._config.guess_series
+                series_match = (
+                    resolve_document_series(input_path, self._config.series)
+                    if may_guess_series or self._config.series is not None
+                    else None
+                )
                 glossary = self._load_glossary(series_match)
                 ocr_terms = self._load_ocr_terms(series_match)
                 config_summary = _sdk_config_summary(
@@ -181,6 +186,10 @@ class TranslationSDK:
                         "translation": hash_glossary(glossary),
                         "ocr": hash_source_terms(ocr_terms),
                     }
+                if not may_guess_series:
+                    # A PDF stored under the usual key may have used a glossary that
+                    # was guessed from a title logo, after the key was built.
+                    cache_settings["guess_series"] = False
                 cache_key = hash_final_pdf_cache_settings(cache_settings)
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)
@@ -202,7 +211,7 @@ class TranslationSDK:
                     write_artifacts,
                     ocr_terms,
                 )
-                if series_match is None:
+                if series_match is None and may_guess_series:
                     series_match = _match_series_from_logos(ocr_result)
                     glossary = self._load_glossary(series_match)
                 if series_match is not None:

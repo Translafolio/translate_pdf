@@ -27,6 +27,7 @@ from translate_pdf.translate.model.translation_provider_type import (
         ("target_language", "", "target_language"),
         ("no_cache", 1, "no_cache"),
         ("skip_translation", 1, "skip_translation"),
+        ("guess_series", 1, "guess_series"),
         ("series", 1, "series must be a string"),
         ("series", "  ", "series must not be blank"),
         ("series", "x" * 256, "series must be at most"),

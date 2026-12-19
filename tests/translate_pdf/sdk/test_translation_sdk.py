@@ -279,6 +279,62 @@ def test_translate_identifies_the_series_from_title_logos(
     assert assigned == [(2, match)]
 
 
+def test_translate_does_not_guess_the_series_when_told_not_to(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    settings: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: pytest.fail("guessed")
+    )
+    monkeypatch.setattr(
+        sdk_module, "match_series_from_page_text", lambda texts: pytest.fail("guessed")
+    )
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: pytest.fail("assigned")
+    )
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    _patch_render(monkeypatch, pdf_content)
+    monkeypatch.setattr(
+        sdk_module,
+        "hash_final_pdf_cache_settings",
+        lambda value: settings.append(value) or "key",
+    )
+    client = _sdk(SdkConfig(no_cache=True, guess_series=False))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr_with_logo("ONE PIECE"))
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    client.translate(pdf_content)
+
+    # A key of its own, so it never returns a PDF made with a guessed glossary.
+    assert settings == [{"guess_series": False}]
+
+
+def test_translate_uses_a_named_series_without_guessing(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
+    titles: list[object] = []
+    assigned: list[tuple[int, SeriesMatch]] = []
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: titles.append(args[1]) or match
+    )
+    monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: ())
+    monkeypatch.setattr(sdk_module, "load_glossary_source_terms", lambda *args: ())
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: assigned.append(args)
+    )
+    _patch_render(monkeypatch, pdf_content)
+    client = _sdk(SdkConfig(no_cache=True, series="One Piece", guess_series=False))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr())
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    client.translate(pdf_content)
+
+    assert titles == ["One Piece"]
+    assert assigned == [(2, match)]
+
+
 def test_glossaries_are_skipped_without_translation(monkeypatch: pytest.MonkeyPatch) -> None:
     match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
     monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: pytest.fail("loaded"))
