@@ -10,6 +10,7 @@ from ...series.model.constant import SERIES_TITLE_MAX_LENGTH
 from ...series.model.series import Series
 from ...series.model.series_match import SeriesMatch
 from ...series.model.series_match_source import SeriesMatchSource
+from .cache_scope import scope_digest
 
 # Assignments reused for later runs of the same file: explicit ones, and a title
 # logo read from the file itself. Metadata and file name guesses are redone.
@@ -87,7 +88,7 @@ def get_reusable_document_series(file_sha256: bytes) -> SeriesMatch | None:
               AND series_id IS NOT NULL
               AND series_source::text = ANY(%s)
             """,
-            (file_sha256, list(_REUSABLE_SOURCES)),
+            (scope_digest(file_sha256), list(_REUSABLE_SOURCES)),
         )
         row = cursor.fetchone()
         if row is None:

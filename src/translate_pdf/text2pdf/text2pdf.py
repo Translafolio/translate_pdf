@@ -14,6 +14,8 @@ from ..shared.database.utils.text2pdf_repository import save_text2pdf_page_plan
 from ..shared.document.model.document_type import DocumentType
 from ..shared.litellm.model.llm_config import LlmConfig
 from ..shared.litellm.utils.token_usage import TokenUsageCollector, track_token_usage
+from ..shared.progress.model.run_event import RunStep
+from ..shared.progress.utils.run_progress import StepProgress
 from ..translate.model.constant import TRANSLATION_FEATURE_NAME
 from ..translate.model.translation_provider_config import TranslationProviderConfig
 from ..translate.utils.metadata import deserialize_translation_metadata
@@ -48,6 +50,13 @@ def run_text2pdf_step(
     token_usage = TokenUsageCollector()
     output_file: Path | None = None
     phase = "load run"
+    progress = StepProgress(run_id, RunStep.RENDERING)
+
+    def save_page_plan(page_number: int, plan: dict[str, object]) -> None:
+        """Persist a rendered page's plan, then report the page."""
+        save_text2pdf_page_plan(run_id, page_number, plan)
+        progress.complete_page(page_number)
+
     active_llm = (
         config.layout or config.llm or layout_config or translation_config
         if document_type.uses_visual_layout
@@ -68,6 +77,7 @@ def run_text2pdf_step(
             get_processing_run_step_result(run_id, TRANSLATION_FEATURE_NAME)
         )
         phase = "render PDF"
+        progress.start(len(translation_metadata.data))
         with track_token_usage(token_usage):
             rendered = render_translated_pdf(
                 source_pdf,
@@ -79,9 +89,7 @@ def run_text2pdf_step(
                 document_type=document_type,
                 layout_config=layout_config,
                 layout_cache_enabled=layout_cache_enabled,
-                on_page_plan=lambda number, plan: save_text2pdf_page_plan(
-                    run_id, number, plan
-                ),
+                on_page_plan=save_page_plan,
             )
         duration_seconds = perf_counter() - started_at
         phase = "write step report"
@@ -107,6 +115,7 @@ def run_text2pdf_step(
         phase = "publish PDF cache"
         if on_rendered_pdf is not None:
             on_rendered_pdf(rendered)
+        progress.complete()
     except Exception as error:
         failure = describe_text2pdf_error(error, phase=phase, model=active_llm.model)
         try:
@@ -131,6 +140,7 @@ def run_text2pdf_step(
                 run_id,
                 type(reporting_error).__name__,
             )
+        progress.fail(error)
         if failure is error:
             raise
         raise failure from error

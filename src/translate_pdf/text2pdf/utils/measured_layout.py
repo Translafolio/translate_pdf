@@ -7,6 +7,7 @@ already knows where each text block is.
 import unicodedata
 from dataclasses import replace
 
+import cv2
 import numpy as np
 import pymupdf
 from numpy.typing import NDArray
@@ -14,6 +15,7 @@ from numpy.typing import NDArray
 from ...ocr2pdf.model.metadata import BoundingBox, PageMetadata
 from ...translate.model.metadata import TranslatedPageMetadata
 from ..model.constant import (
+    LETTERING_LINE_HEIGHT,
     MEASURED_BORDER_MARGIN,
     MEASURED_BORDER_ROW_TRIM,
     MEASURED_CJK_SIZE_RATIO,
@@ -21,11 +23,14 @@ from ..model.constant import (
     MEASURED_FONT_STYLE,
     MEASURED_INK_CONTRAST,
     MEASURED_PIXELS_PER_POINT,
+    MEASURED_TONE_DOT_SIZE,
+    REFLOWED_KINDS,
 )
 from ..model.font_asset import FontAsset
 from ..model.layout_placement import LayoutPlacement
 from ..model.text2pdf_config import Text2PdfConfig
 from .box_font_size import uses_non_latin_script
+from .lettering_text import lettering_line_height
 from .ocr_layout_fallback import build_ocr_layout_fallback
 
 
@@ -74,6 +79,8 @@ def build_measured_layout(
                 font_index=_font_index(fonts, config, placement.font_index),
                 # Comic lettering is heavy, and some fonts load in a thin weight.
                 bold=True,
+                line_height=lettering_line_height(text, LETTERING_LINE_HEIGHT),
+                reflow=ocr_page.text[span_id].kind in REFLOWED_KINDS,
             )
         )
     return widened
@@ -149,7 +156,7 @@ def _stop_at_borders(
         return widened
     paper = int(background[1:3], 16) * 0.299 + int(background[3:5], 16) * 0.587
     paper += int(background[5:7], 16) * 0.114
-    ink = (gray[top:bottom] < paper - MEASURED_INK_CONTRAST).any(axis=0)
+    ink = _without_tone(gray[top:bottom] < paper - MEASURED_INK_CONTRAST).any(axis=0)
     margin = MEASURED_BORDER_MARGIN
     left = widened.x
     for column in range(min(width, int(source.x * scale)) - 1, -1, -1):
@@ -166,6 +173,17 @@ def _stop_at_borders(
             right = max(source.x + source.width, column / scale - margin)
             break
     return BoundingBox(left, widened.y, right - left, widened.height)
+
+
+def _without_tone(ink: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """Return the ink without its screentone dots, which do not bound a text."""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(
+        ink.astype(np.uint8), connectivity=8, ltype=cv2.CV_32S
+    )
+    size = MEASURED_TONE_DOT_SIZE * MEASURED_PIXELS_PER_POINT
+    large = (stats[:, cv2.CC_STAT_WIDTH] > size) | (stats[:, cv2.CC_STAT_HEIGHT] > size)
+    large[0] = False
+    return np.asarray(large[labels], dtype=np.bool_)
 
 
 def _font_index(

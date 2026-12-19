@@ -6,6 +6,7 @@ from psycopg2.errors import UndefinedTable
 
 from ...config.database import open_connection
 from ..model.cached_pdf import CachedPdf
+from .cache_scope import current_cache_scope, scope_digest
 
 
 def get_cached_pdf(cache_key: str) -> CachedPdf | None:
@@ -58,11 +59,12 @@ def save_cached_pdf(
 
 
 def get_cached_text2pdf_layout(cache_key: bytes) -> dict[str, object] | None:
+    scoped_key = scope_digest(cache_key)
     try:
         with open_connection() as connection, connection.cursor() as cursor:
             cursor.execute(
                 "SELECT response FROM text2pdf_layout_cache WHERE cache_key = %s",
-                (cache_key,),
+                (scoped_key,),
             )
             row = cursor.fetchone()
     except UndefinedTable as error:
@@ -82,19 +84,24 @@ def get_cached_text2pdf_layout(cache_key: bytes) -> dict[str, object] | None:
 def save_cached_text2pdf_layout(
     cache_key: bytes, response: dict[str, object]
 ) -> dict[str, object]:
+    scoped_key = scope_digest(cache_key)
     try:
         with open_connection() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
-                INSERT INTO text2pdf_layout_cache (cache_key, response)
-                VALUES (%s, %s::jsonb)
+                INSERT INTO text2pdf_layout_cache (cache_key, response, cache_scope)
+                VALUES (%s, %s::jsonb, %s)
                 ON CONFLICT (cache_key) DO NOTHING
                 """,
-                (cache_key, json.dumps(response, ensure_ascii=False)),
+                (
+                    scoped_key,
+                    json.dumps(response, ensure_ascii=False),
+                    current_cache_scope(),
+                ),
             )
             cursor.execute(
                 "SELECT response FROM text2pdf_layout_cache WHERE cache_key = %s",
-                (cache_key,),
+                (scoped_key,),
             )
             row = cursor.fetchone()
     except UndefinedTable as error:

@@ -3,11 +3,13 @@
 from itertools import groupby
 from typing import cast
 
+from ..model.layout_box import LayoutBox
 from ..model.metadata import TextSpan
 from ..model.ocr_result import OcrResult
 from .line_spans import merge_line_spans
 from .metadata import extract_text_metadata
 from .paragraphs import join_paragraphs
+from .text_region_kind import layout_class_kind
 
 
 def object_fields(value: object) -> dict[str, object]:
@@ -165,11 +167,7 @@ def parse_layout_result(
     *,
     paragraphs: bool = False,
 ) -> OcrResult:
-    pages = object_items(object_fields(value).get("pages"))
-    if len(pages) != 1 or pages[0].get("page_number") != page_number:
-        raise ValueError("Unexpected Layout result page number")
-
-    page = pages[0]
+    page = _layout_page(value, page_number)
     boxes = object_items(page.get("boxes"))
     fulltext = page.get("fulltext")
     lines = _normalize_lines(_source_lines(fulltext, boxes))
@@ -185,3 +183,36 @@ def parse_layout_result(
         metadata=extract_text_metadata(spans),
         ocr_attempted=ocr_attempted,
     )
+
+
+def parse_document_layout(
+    value: object, page_number: int
+) -> tuple[list[LayoutBox], list[list[TextSpan]]]:
+    """Return the blocks of a page in reading order, and the lines read on it.
+
+    The lines are grouped as the engine grouped them, one list per text block.
+    """
+    page = _layout_page(value, page_number)
+    boxes = object_items(page.get("boxes"))
+    return [
+        LayoutBox(
+            layout_class_kind(box.get("boxclass")),
+            (
+                _number(box.get("x0")),
+                _number(box.get("y0")),
+                _number(box.get("x1")),
+                _number(box.get("y1")),
+            ),
+        )
+        for box in boxes
+    ], [
+        [span for line in _normalize_lines(block) for span in merge_line_spans(line)]
+        for block in _source_blocks(page.get("fulltext"), boxes)
+    ]
+
+
+def _layout_page(value: object, page_number: int) -> dict[str, object]:
+    pages = object_items(object_fields(value).get("pages"))
+    if len(pages) != 1 or pages[0].get("page_number") != page_number:
+        raise ValueError("Unexpected Layout result page number")
+    return pages[0]

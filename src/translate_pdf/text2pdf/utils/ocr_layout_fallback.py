@@ -83,6 +83,7 @@ def build_ocr_layout_fallback(
 
 
 def _read_font_size(value: str) -> float:
+    """Return a source size such as "12px" in points, or 12 when it is unclear."""
     normalized = value.strip()
     for unit in ("px", "pt"):
         if normalized.endswith(unit):

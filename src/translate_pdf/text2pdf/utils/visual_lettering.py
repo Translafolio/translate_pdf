@@ -1,5 +1,7 @@
 import logging
+from collections.abc import Callable
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 
 import pymupdf
@@ -13,6 +15,7 @@ from ..model.constant import (
     LAYOUT_COMPACT_MINIMUM_FONT_SIZE,
     LAYOUT_MINIMUM_FONT_SIZE,
     LAYOUT_MINIMUM_TEXT_SCALE,
+    PAGE_SIZE_TOLERANCE,
     PDF_POINTS_PER_REM,
 )
 from ..model.font_asset import FontAsset
@@ -21,11 +24,14 @@ from ..model.lettering_fit import LetteringFit
 from ..model.lettering_fit_error import LetteringFitError
 from ..model.page_layout_response_limit_error import PageLayoutResponseLimitError
 from ..model.page_layout_validation_error import PageLayoutValidationError
+from ..model.sized_lettering import SizedLettering
 from ..model.text2pdf_config import Text2PdfConfig
 from .background_color import sample_background_color
 from .box_font_size import size_visual_placements
+from .dash_strokes import cover_dash_strokes
 from .font_coverage import missing_glyph_codepoints, replace_unsupported_glyphs
 from .lettering_fit import lettering_candidates, overlaps_preserved_lettering
+from .lettering_halo import draw_lettering_halo
 from .lettering_inpaint import inpaint_scanned_lettering, is_scanned_page
 from .lettering_story import (
     _fit_lettering_story,
@@ -35,6 +41,7 @@ from .lettering_story import (
     _write_lettering_story,
 )
 from .lettering_style import apply_lettering_emphasis
+from .lettering_text import reflow_lines
 from .llm_layout import evaluate_page_layout
 from .measured_layout import build_measured_layout
 from .native_glyph_erasure import cover_native_glyphs
@@ -42,6 +49,7 @@ from .native_label_bounds import align_native_label_erasure
 from .native_source_bounds import align_native_source_bounds
 from .native_text_layout import build_native_text_layout
 from .ocr_layout_fallback import build_ocr_layout_fallback
+from .page_sizing import page_text_sizes
 from .scanned_bubbles import snap_scanned_bubbles
 from .scanned_rows import measured_scan_layout
 from .scanned_text_erasure import align_scanned_text_erasure
@@ -70,6 +78,9 @@ def render_visual_page(
         page.remove_rotation()
     selected_fonts = _available_fonts(fonts, config.font_family)
     render_fonts = _font_fallback_chain(fonts, selected_fonts)
+    scanned = not original_rotation and is_scanned_page(page)
+    if scanned and measured_boxes:
+        ocr_page = cover_dash_strokes(page, ocr_page)
     placements, layout_source, layout_fallback_reason = _select_page_layout(
         page,
         ocr_page,
@@ -134,7 +145,12 @@ def render_visual_page(
     )
     _erase_source_lettering(page, fitted, config)
     _insert_fitted_lettering(
-        page, fitted, translated_page, render_fonts, layout_source
+        page,
+        fitted,
+        translated_page,
+        render_fonts,
+        layout_source,
+        outlined=scanned and config.preserve_style,
     )
     return {
         "placements": [
@@ -376,8 +392,9 @@ def _fit_page_placements(
 
     # OCR may split a printed column mid-sentence. Let its translation wrap to the column.
     separator = " " if layout_source == "native_vertical_columns" else "\n"
-    for index, placement in enumerate(placements):
-        fit = _fit_page_placement(
+
+    def fit_at(index: int, placement: LayoutPlacement) -> LetteringFit | None:
+        return _fit_page_placement(
             page,
             placement,
             index,
@@ -390,10 +407,38 @@ def _fit_page_placements(
             enclosures.get(index),
             use_ocr_bounds=not original_rotation,
         )
+
+    fits = [fit_at(index, placement) for index, placement in enumerate(placements)]
+    # A configured size, and rows measured on the source, already agree.
+    if config.font_size is None and layout_source in {"visual", "ocr_boxes"}:
+        fits = _share_page_size(placements, fits, fit_at)
+    for placement, fit in zip(placements, fits, strict=True):
         _record_placement_fit(
             fit, placement, ocr_page.page, fitted, preserved, fallbacks
         )
     return fitted, preserved, fallbacks
+
+
+def _share_page_size(
+    placements: list[LayoutPlacement],
+    fits: list[LetteringFit | None],
+    fit_at: Callable[[int, LayoutPlacement], LetteringFit | None],
+) -> list[LetteringFit | None]:
+    """Fit the page's texts again at the size they share."""
+    result = fits.copy()
+    sized = [
+        (index, fit.actual_font_size)
+        for index, fit in enumerate(fits)
+        if fit is not None and fit.actual_font_size is not None
+    ]
+    targets = page_text_sizes(
+        [SizedLettering(placements[index].font_size, size) for index, size in sized]
+    )
+    for (index, size), target in zip(sized, targets, strict=True):
+        if abs(size - target) > PAGE_SIZE_TOLERANCE:
+            shared = replace(placements[index], font_size=target)
+            result[index] = fit_at(index, shared) or fits[index]
+    return result
 
 
 def _fit_page_placement(
@@ -427,7 +472,7 @@ def _fit_page_placement(
         use_ocr_bounds=use_ocr_bounds,
     )
     if enclosures is not None:
-        fit = _fit_enclosure(page, placement, enclosures, text, fonts, config, fit) or fit
+        fit = _fit_enclosure(page, placement, enclosures, text, fonts, config) or fit
     if fit is not None:
         return fit
     return _fit_compact_lettering(page, placement, text, fonts, config)
@@ -510,7 +555,17 @@ def _preserve_overlapping_placements(
 def _erase_source_lettering(
     page: pymupdf.Page, fitted: list[LetteringFit], config: Text2PdfConfig
 ) -> None:
-    regions = [region for fit in fitted for region in fit.placement.erase_regions]
+    erase_lettering_regions(
+        page,
+        [region for fit in fitted for region in fit.placement.erase_regions],
+        config,
+    )
+
+
+def erase_lettering_regions(
+    page: pymupdf.Page, regions: list[BoundingBox], config: Text2PdfConfig
+) -> None:
+    """Remove the text in page areas and fill them like the paper around it."""
     # Scans have no glyph objects to remove. Remove only the lettering ink so
     # bubble borders and artwork stay intact; flat boxes remain the fallback.
     if config.preserve_style and is_scanned_page(page):
@@ -541,11 +596,14 @@ def _insert_fitted_lettering(
     translated_page: TranslatedPageMetadata,
     fonts: tuple[FontAsset, ...],
     layout_source: str,
+    *,
+    outlined: bool = False,
 ) -> None:
     separator = " " if layout_source == "native_vertical_columns" else "\n"
-    for fit in fitted:
-        _insert_lettering(
-            page,
+
+    def write(fit: LetteringFit, target: pymupdf.Page) -> float:
+        return _insert_lettering(
+            target,
             fit.placement,
             _placement_text(fit.placement, translated_page, separator),
             fonts,
@@ -554,6 +612,15 @@ def _insert_fitted_lettering(
             block_anchor=_placement_anchor(fit, layout_source),
             compact=fit.mode == "compact",
         )
+
+    if outlined:
+        # Outlines come first, so that none covers the text of a neighbor.
+        for fit in fitted:
+            draw_lettering_halo(
+                page, _lettering_rect(fit.placement, fit.config), partial(write, fit)
+            )
+    for fit in fitted:
+        write(fit, page)
 
 
 def _font_glyph_fallbacks(
@@ -648,15 +715,10 @@ def _fit_enclosure(
     text: str,
     fonts: tuple[FontAsset, ...],
     config: Text2PdfConfig,
-    original: LetteringFit | None,
 ) -> LetteringFit | None:
-    # Keep the already resolved size whenever the complete block fits. Try
-    # different width/height combinations inside curved or irregular borders.
-    size = (
-        (original.actual_font_size if original else None)
-        or config.font_size
-        or placement.font_size
-    )
+    # Try different width/height combinations inside curved or irregular borders,
+    # for the wanted size when the planned box is too small for it.
+    size = config.font_size or placement.font_size
     minimum_scale = min(1.0, LAYOUT_MINIMUM_FONT_SIZE / size)
     best: LetteringFit | None = None
     best_size = 0.0
@@ -796,10 +858,11 @@ def _placement_text(
     separator: str = "\n",
 ) -> str:
     # The LLM selects placements only: use the provided translations verbatim.
-    return separator.join(
+    text = separator.join(
         translated_page.text[index].translation.translation
         for index in placement.span_ids
     )
+    return reflow_lines(text) if placement.reflow else text
 
 
 def _insert_lettering(

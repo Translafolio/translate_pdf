@@ -2,7 +2,9 @@ import json
 
 import pytest
 
+from translate_pdf.ocr2pdf.model.layout_box import LayoutBox
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.ocr2pdf.utils.layout_metadata import (
     _add_box_textlines_to_order,
     _add_lines_contained_in_box,
@@ -15,6 +17,7 @@ from translate_pdf.ocr2pdf.utils.layout_metadata import (
     _span,
     object_fields,
     object_items,
+    parse_document_layout,
     parse_layout_result,
 )
 from translate_pdf.ocr2pdf.utils.llm_ocr_response import (
@@ -250,3 +253,75 @@ def test_translation_response_serialization_and_validation() -> None:
     with pytest.raises(ValueError):
         _unique_entries([("a", 1), ("a", 2)])
     assert _unique_entries([("a", 1)]) == {"a": 1}
+
+
+def test_parse_document_layout_returns_boxes_with_kinds_and_grouped_lines() -> None:
+    first = {"text": "Title", "bbox": [0, 0, 50, 10], "size": 12, "font": "A"}
+    second = {"text": "Body", "bbox": [0, 20, 40, 30], "size": 8}
+    boxes, lines = parse_document_layout(
+        {
+            "pages": [
+                {
+                    "page_number": 2,
+                    "boxes": [
+                        {"boxclass": "title", "x0": 0, "y0": 0, "x1": 50, "y1": 10},
+                        {"boxclass": "unheard-of", "x0": 0, "y0": 20, "x1": 40, "y1": 30},
+                        {"x0": 1, "y0": 2, "x1": 3, "y1": 4},
+                    ],
+                    "fulltext": [
+                        {"lines": [{"spans": [first]}]},
+                        {"lines": [{"spans": [second]}]},
+                    ],
+                }
+            ]
+        },
+        2,
+    )
+
+    assert boxes == [
+        LayoutBox(TextRegionKind.TITLE, (0.0, 0.0, 50.0, 10.0)),
+        LayoutBox(None, (0.0, 20.0, 40.0, 30.0)),
+        LayoutBox(None, (1.0, 2.0, 3.0, 4.0)),
+    ]
+    assert [[span["text"] for span in block] for block in lines] == [
+        ["Title"],
+        ["Body"],
+    ]
+
+
+def test_parse_document_layout_falls_back_to_the_text_lines_of_each_box() -> None:
+    span = {"text": "Only", "bbox": [0, 0, 20, 10], "size": 9}
+    boxes, lines = parse_document_layout(
+        {
+            "pages": [
+                {
+                    "page_number": 1,
+                    "boxes": [
+                        {
+                            "boxclass": "text",
+                            "x0": 0,
+                            "y0": 0,
+                            "x1": 20,
+                            "y1": 10,
+                            "textlines": [{"spans": [span]}],
+                        }
+                    ],
+                }
+            ]
+        },
+        1,
+    )
+
+    assert [box.kind for box in boxes] == [TextRegionKind.PARAGRAPH]
+    assert [[item["text"] for item in block] for block in lines] == [["Only"]]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"pages": []}, {"pages": [{"page_number": 9}]}, {"pages": [{}, {}]}],
+)
+def test_parse_document_layout_rejects_a_result_for_another_page(
+    value: object,
+) -> None:
+    with pytest.raises(ValueError, match="page number"):
+        parse_document_layout(value, 1)

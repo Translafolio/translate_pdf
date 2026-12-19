@@ -1,22 +1,21 @@
-import json
-import re
 from collections.abc import Mapping, Sequence
 
 from ..model.translation_request_context import TranslationRequestContext
 from ..model.translation_request_error import TranslationRequestError
+from ..model.translation_response_error import TranslationResponseError
 
 
 def format_translation_request_error(
     error: Exception,
     context: TranslationRequestContext,
 ) -> TranslationRequestError:
+    """Describe a failed request without the words of the provider.
+
+    They may quote source or translated text, and this message is logged.
+    """
     details = _request_details(error, context)
-    message = getattr(error, "message", None)
-    if not isinstance(message, str):
-        message = str(error)
-    safe_message = _redact_source_text(message, context.source_texts)
-    if safe_message:
-        details.append(f"provider_message={_limit(safe_message, 500)}")
+    if isinstance(error, TranslationResponseError):
+        details.append(f"detail={error.reason}")
     return TranslationRequestError("Translation request failed " + " ".join(details))
 
 
@@ -96,39 +95,6 @@ def _response_header(error: Exception, names: Sequence[str]) -> str | None:
         if isinstance(value, str):
             return value
     return None
-
-
-def _redact_source_text(message: str, source_texts: Sequence[str]) -> str:
-    safe_message = " ".join(message.split())
-    candidates: set[str] = set()
-    for source_text in source_texts:
-        candidates.update(_source_text_variants(source_text))
-    for candidate in sorted(candidates, key=len, reverse=True):
-        safe_message = _redact_source_variant(safe_message, candidate)
-    return safe_message
-
-
-def _source_text_variants(source_text: str) -> set[str]:
-    if not source_text:
-        return set()
-    normalized = " ".join(source_text.split())
-    escaped = json.dumps(source_text, ensure_ascii=True)[1:-1]
-    return {
-        variant
-        for variant in {source_text, normalized, escaped}
-        if variant and _is_sensitive_source_variant(variant)
-    }
-
-
-def _is_sensitive_source_variant(variant: str) -> bool:
-    return len(variant.strip()) >= 8 or any(character.isalnum() for character in variant)
-
-
-def _redact_source_variant(message: str, candidate: str) -> str:
-    pattern = re.escape(candidate)
-    if len(candidate.strip()) < 8:
-        pattern = rf"(?<!\w){pattern}(?!\w)"
-    return re.sub(pattern, "[document text]", message, flags=re.IGNORECASE)
 
 
 def _string_value(value: object) -> str | None:

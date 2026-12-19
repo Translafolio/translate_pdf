@@ -1,5 +1,6 @@
 from .llm_model import LlmModel
 
+OPENAI_PROVIDER = "openai"
 DEFAULT_OLLAMA_API_BASE = "http://localhost:11434"
 DEFAULT_DEEPSEEK_API_BASE = "https://api.deepseek.com"
 API_KEY_ENVIRONMENT_PATTERN = r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"

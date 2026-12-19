@@ -700,13 +700,13 @@ def test_enclosure_fitting_and_compact_fallback_paths(
 
     monkeypatch.setattr(visual_lettering, "_fit_enclosure_padding", full_fit)
     assert visual_lettering._fit_enclosure(
-        page, placement, [BoundingBox(10, 10, 70, 30)], "hello", (_font(),), config, None
+        page, placement, [BoundingBox(10, 10, 70, 30)], "hello", (_font(),), config
     ) is not None
     assert len(fitting_calls) == 1
 
     monkeypatch.setattr(visual_lettering, "_fit_enclosure_padding", lambda *args: (None, 0))
     assert visual_lettering._fit_enclosure(
-        page, placement, [BoundingBox(10, 10, 70, 30)], "hello", (_font(),), config, None
+        page, placement, [BoundingBox(10, 10, 70, 30)], "hello", (_font(),), config
     ) is None
     monkeypatch.setattr(
         visual_lettering,
@@ -933,3 +933,84 @@ def test_page_with_its_own_text_still_uses_the_layout_model(
         )
 
     assert result["placements"] == []
+
+
+def _sized_fit(placement: LayoutPlacement, size: float | None) -> LetteringFit:
+    return LetteringFit(placement, Text2PdfConfig(), 0.6, "planned", size)
+
+
+def test_texts_of_a_page_are_fitted_again_at_the_size_they_share() -> None:
+    placements = [_placement(index) for index in range(4)]
+    fits = [
+        _sized_fit(placements[0], 20),
+        _sized_fit(placements[1], 10),
+        _sized_fit(placements[2], 14),
+        None,
+    ]
+    calls: list[tuple[int, float]] = []
+
+    def fit_at(index: int, placement: LayoutPlacement) -> LetteringFit | None:
+        calls.append((index, placement.font_size))
+        return _sized_fit(placement, placement.font_size) if index == 0 else None
+
+    result = visual_lettering._share_page_size(placements, fits, fit_at)
+
+    # The shared size is 14: the largest fit shrinks to 15 at most, the smallest
+    # cannot be fitted larger and keeps its first fit, the one at 14 stays as it is.
+    assert calls == [(0, 15), (1, 14)]
+    assert result[0] is not fits[0]
+    assert result[0] is not None and result[0].actual_font_size == 15
+    assert result[1] is fits[1]
+    assert result[2] is fits[2]
+    assert result[3] is None
+
+
+def test_a_fit_without_a_measured_size_is_not_shared() -> None:
+    placement = _placement()
+    fits = [_sized_fit(placement, None)]
+
+    result = visual_lettering._share_page_size(
+        [placement], fits, lambda index, other: pytest.fail("no refit expected")
+    )
+
+    assert result == fits
+
+
+@pytest.mark.parametrize(
+    ("layout_source", "font_size", "shared"),
+    [
+        ("visual", None, True),
+        ("ocr_boxes", None, True),
+        ("native_text", None, False),
+        ("measured_scan_rows", None, False),
+        ("visual", 20.0, False),
+    ],
+)
+def test_the_page_shares_a_size_only_for_measured_visual_layouts(
+    monkeypatch: pytest.MonkeyPatch,
+    layout_source: str,
+    font_size: float | None,
+    shared: bool,
+) -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=200, height=100)
+    ocr, translated = _pages("one")
+    placement = _placement()
+    fit = _sized_fit(placement, 12)
+    sharing: list[bool] = []
+    monkeypatch.setattr(visual_lettering, "_fit_page_placement", lambda *a, **k: fit)
+    monkeypatch.setattr(
+        visual_lettering,
+        "_share_page_size",
+        lambda placements, fits, fit_at: sharing.append(True) or fits,
+    )
+
+    fitted, preserved, fallbacks = visual_lettering._fit_page_placements(
+        page, ocr, translated, [placement], {}, Text2PdfConfig(font_size=font_size),
+        (_font(),), layout_source, None, original_rotation=0,
+    )
+
+    assert bool(sharing) is shared
+    assert fitted == [fit]
+    assert preserved == [] and fallbacks == []
+    document.close()

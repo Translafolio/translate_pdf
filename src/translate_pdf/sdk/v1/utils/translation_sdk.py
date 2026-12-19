@@ -15,6 +15,10 @@ from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
     Psycopg2ConnectionPool,
 )
+from translate_pdf.shared.database.utils.cache_repository import (
+    delete_cached_results,
+)
+from translate_pdf.shared.database.utils.cache_scope import use_cache_scope
 from translate_pdf.shared.database.utils.connection_provider import (
     as_connection_provider,
 )
@@ -48,6 +52,15 @@ from translate_pdf.shared.pdf.model.constant import (
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
 from translate_pdf.shared.pdf.utils.page_selection import select_pdf_pages
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
+from translate_pdf.shared.progress.model.run_event import (
+    RunEvent,
+    RunEventKind,
+    RunEventListener,
+)
+from translate_pdf.shared.progress.utils.run_progress import (
+    report_event,
+    use_event_listener,
+)
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.utils.series_match import find_series_by_name
 from translate_pdf.shared.series.utils.series_resolution import (
@@ -101,6 +114,7 @@ class TranslationSDK:
         file_name: str | None = None,
         artifact_directory: Path | None = None,
         write_artifacts: bool = False,
+        on_event: RunEventListener | None = None,
     ) -> TranslationResult:
         """Translate one PDF and return its bytes; no job is scheduled.
 
@@ -114,6 +128,9 @@ class TranslationSDK:
             artifact_directory: Optional directory for exported run artifacts.
             write_artifacts: Whether to retain intermediate OCR and translation
                 artifacts; requires ``artifact_directory``.
+            on_event: Optional function called with each ``RunEvent``, in order
+                and from the calling thread. An exception it raises stops the
+                translation.
 
         Returns:
             The rendered PDF bytes, page count, cache status, and database IDs.
@@ -143,8 +160,17 @@ class TranslationSDK:
                 output_path=output_directory,
             )
 
-            with use_connection_provider(self._connection_provider):
-                series_match = resolve_document_series(input_path, self._config.series)
+            with (
+                use_connection_provider(self._connection_provider),
+                use_cache_scope(self._config.cache_scope),
+                use_event_listener(_with_source_pages(on_event, self._config.pages)),
+            ):
+                may_guess_series = self._config.guess_series
+                series_match = (
+                    resolve_document_series(input_path, self._config.series)
+                    if may_guess_series or self._config.series is not None
+                    else None
+                )
                 glossary = self._load_glossary(series_match)
                 ocr_terms = self._load_ocr_terms(series_match)
                 config_summary = _sdk_config_summary(
@@ -165,16 +191,31 @@ class TranslationSDK:
                         "translation": hash_glossary(glossary),
                         "ocr": hash_source_terms(ocr_terms),
                     }
+                if not may_guess_series:
+                    # A PDF stored under the usual key may have used a glossary that
+                    # was guessed from a title logo, after the key was built.
+                    cache_settings["guess_series"] = False
+                if self._config.cache_scope is not None:
+                    cache_settings["cache_scope"] = self._config.cache_scope
                 cache_key = hash_final_pdf_cache_settings(cache_settings)
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)
                     if cached is not None:
+                        report_event(
+                            RunEvent(
+                                RunEventKind.CACHE_HIT,
+                                completed_pages=cached.page_count,
+                                cached_pages=cached.page_count,
+                                total_pages=cached.page_count,
+                            )
+                        )
                         return TranslationResult(
                             content=cached.content,
                             page_count=cached.page_count,
                             document_id=None,
                             run_id=None,
                             cache_hit=True,
+                            cache_key=cache_key,
                         )
 
                 ocr_result = self._run_ocr(
@@ -184,7 +225,7 @@ class TranslationSDK:
                     write_artifacts,
                     ocr_terms,
                 )
-                if series_match is None:
+                if series_match is None and may_guess_series:
                     series_match = _match_series_from_logos(ocr_result)
                     glossary = self._load_glossary(series_match)
                 if series_match is not None:
@@ -213,6 +254,7 @@ class TranslationSDK:
                     text2pdf_config,
                     self._config.translation,
                     layout_config=self._config.ocr.llm_ocr,
+                    document_type=self._config.ocr.document_type,
                     on_rendered_pdf=persist_pdf,
                     write_artifacts=write_artifacts,
                     run_path=run_path,
@@ -225,7 +267,27 @@ class TranslationSDK:
                     document_id=ocr_result.document_id,
                     run_id=ocr_result.run_id,
                     cache_hit=False,
+                    cache_key=cache_key,
                 )
+
+    def load_pdf(self, cache_key: str) -> bytes | None:
+        """Return a stored translated PDF, or None when it is missing or damaged.
+
+        Args:
+            cache_key: The ``cache_key`` of an earlier ``TranslationResult``.
+        """
+        with use_connection_provider(self._connection_provider):
+            cached = load_cached_final_pdf(cache_key)
+        return None if cached is None else cached.content
+
+    def delete_cache_scope(self, cache_scope: str) -> None:
+        """Delete everything that runs with this ``cache_scope`` stored.
+
+        This removes their documents with all pages, translations and PDFs. Series
+        and glossaries belong to no scope and stay. No run may be using the scope.
+        """
+        with use_connection_provider(self._connection_provider):
+            delete_cached_results(cache_scope)
 
     def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
         """Register a series, or add alternative titles to a registered one.
@@ -370,6 +432,26 @@ class TranslationSDK:
         )
 
 
+def _with_source_pages(
+    listener: RunEventListener | None, pages: Sequence[int] | None
+) -> RunEventListener | None:
+    """Report selected pages by their number in the source PDF.
+
+    The steps only see a PDF of the selected pages, which they count from 1.
+    """
+    if listener is None or pages is None:
+        return listener
+    selected = sorted(set(pages))
+
+    def report(event: RunEvent) -> None:
+        """Pass an event on with the page number the host knows."""
+        if event.page is not None:
+            event = replace(event, page=selected[event.page - 1])
+        listener(event)
+
+    return report
+
+
 def _match_series_from_logos(ocr_result: Ocr2PdfMetadata) -> SeriesMatch | None:
     """Identify the series from title logos read by OCR, when nothing else did."""
     return match_series_from_page_text(
@@ -395,6 +477,7 @@ def _sdk_config_summary(
     return {
         "document": {
             "name": document_name,
+            "type": config.ocr.document_type.value,
             "sourceLanguage": config.source_language or config.ocr.ocr_language.value,
             "targetLanguage": config.target_language,
             "pages": None if config.pages is None else sorted(set(config.pages)),

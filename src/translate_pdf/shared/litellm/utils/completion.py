@@ -6,6 +6,7 @@ from litellm.types.llms.openai import AllMessageValues
 from ..model.completion_options import CompletionOptions
 from ..model.constant import ANTHROPIC_DEFAULT_SAMPLING_MODELS, ANTHROPIC_THINKING_OFF
 from ..model.llm_config import LlmConfig
+from .http_client import build_model_client
 from .payload import compact_json
 from .token_usage import CompletionResponse, record_completion_usage
 
@@ -53,6 +54,10 @@ def complete(
             response_format = {"type": "json_object"}
     elif disable_thinking and config.model in ANTHROPIC_THINKING_OFF:
         options["thinking"] = ANTHROPIC_THINKING_OFF[config.model]
+
+    client = build_model_client(config)
+    if client is not None:
+        options["client"] = client
 
     response = litellm.completion(
         model=config.model,

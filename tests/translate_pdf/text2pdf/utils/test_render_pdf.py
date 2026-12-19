@@ -1041,3 +1041,45 @@ def test_render_translated_pdf_redraws_unchanged_text_only_when_asked(
     )
 
     assert bool(received) is redrawn
+
+
+def test_a_changed_document_page_is_laid_out_from_ocr_without_a_layout_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        render_pdf,
+        "render_document_page",
+        lambda *args: calls.append(args) or {"layout_source": "document_blocks"},
+    )
+    monkeypatch.setattr(
+        render_pdf,
+        "render_visual_page",
+        lambda *args, **kwargs: pytest.fail("a document needs no layout model"),
+    )
+    document = pymupdf.open()
+    page = document.new_page()
+    ocr_page = PageMetadata(1, [_metadata("hello")])
+    translated = TranslatedPageMetadata(1, [_translated("hello", "bonjour")])
+    config = Text2PdfConfig()
+
+    plan = render_pdf._render_changed_page(
+        document,
+        page,
+        ocr_page,
+        translated,
+        config,
+        (),
+        {},
+        LlmConfig(model="font/model"),
+        LlmConfig(model="layout/model"),
+        DocumentType.DOCUMENT,
+        True,
+    )
+
+    assert plan == {
+        "layout_source": "document_blocks",
+        "document_type": DocumentType.DOCUMENT.value,
+    }
+    assert calls == [(page, ocr_page, translated, config, ())]
+    document.close()

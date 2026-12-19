@@ -18,6 +18,8 @@ from ..shared.output.utils.output import (
     store_document_file,
 )
 from ..shared.pdf.utils.validation import validate_pdf
+from ..shared.progress.model.run_event import RunEvent, RunEventKind
+from ..shared.progress.utils.run_progress import report_event
 from ..shared.write_run_metadata.model.constant import RUN_LOG_FILE_NAME
 from .model.constant import OCR2PDF_FEATURE_NAME
 from .model.metadata import Ocr2PdfMetadata
@@ -83,6 +85,7 @@ def run_ocr2pdf_step(
         active_run_path if persist_run_path else None,
         app_config_summary,
     )
+    report_event(RunEvent(RunEventKind.RUN_STARTED, run_id=run_id))
     return process_pdf_text_extraction(
         cached_file,
         output_file,

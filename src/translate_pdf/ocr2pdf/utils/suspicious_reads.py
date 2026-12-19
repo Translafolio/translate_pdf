@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from ..model.constant import (
     DEFAULT_EXPECTED_SCRIPTS,
     EXPECTED_SCRIPTS_BY_OCR_CODE,
+    SPEECH_REGION_KINDS,
     SUSPICIOUS_EXPECTED_SCRIPT_MINIMUM_SHARE,
     SUSPICIOUS_MINIMUM_FILL_CAPACITY,
     SUSPICIOUS_MINIMUM_FILL_RATIO,
@@ -26,7 +27,6 @@ from ..model.text_region_kind import TextRegionKind
 _SKIPPED_KINDS = frozenset(
     {TextRegionKind.SOUND_EFFECT, TextRegionKind.LOGO, TextRegionKind.WATERMARK}
 )
-_SPEECH_KINDS = frozenset({TextRegionKind.DIALOGUE, TextRegionKind.NARRATION})
 
 
 def find_read_issue(span: TextMetadata, ocr_code: str) -> SuspiciousReadReason | None:
@@ -38,7 +38,7 @@ def find_read_issue(span: TextMetadata, ocr_code: str) -> SuspiciousReadReason |
         return SuspiciousReadReason.EMPTY
     if any(_is_invalid(character) for character in text):
         return SuspiciousReadReason.INVALID_CHARACTERS
-    if span.kind not in _SPEECH_KINDS:
+    if span.kind not in SPEECH_REGION_KINDS:
         return None
     if _expected_script_share(text, ocr_code) < SUSPICIOUS_EXPECTED_SCRIPT_MINIMUM_SHARE:
         return SuspiciousReadReason.UNEXPECTED_SCRIPT

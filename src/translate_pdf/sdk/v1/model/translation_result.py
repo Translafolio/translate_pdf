@@ -14,6 +14,7 @@ class TranslationResult:
             when the result came from the final PDF cache.
         run_id: PostgreSQL processing run ID for a cache miss, or null on a hit.
         cache_hit: Whether the PDF was returned from the PostgreSQL cache.
+        cache_key: Key of the stored PDF, for ``TranslationSDK.load_pdf``.
     """
 
     content: bytes
@@ -21,3 +22,4 @@ class TranslationResult:
     document_id: int | None
     run_id: int | None
     cache_hit: bool
+    cache_key: str

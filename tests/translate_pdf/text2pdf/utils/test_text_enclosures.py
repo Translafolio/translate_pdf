@@ -1,7 +1,9 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
 import pymupdf
+import pytest
 
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox
 from translate_pdf.text2pdf.model.layout_placement import LayoutPlacement
@@ -91,7 +93,7 @@ def test_interior_finds_a_closed_component_and_rejects_ambiguous_regions() -> No
         np.full_like(pixels, 240), [pymupdf.IRect(7, 7, 10, 10)], "#f0f0f0"
     ) is None
     assert text_enclosures._interior(
-        pixels, [pymupdf.IRect(2, 7, 10, 10)], "#f0f0f0"
+        pixels, [pymupdf.IRect(0, 7, 7, 10)], "#f0f0f0"
     ) is None
     assert text_enclosures._interior(
         pixels, [pymupdf.IRect(30, 30, 33, 33)], "#f0f0f0"
@@ -167,6 +169,83 @@ def test_interior_requires_region_fill_and_one_shared_background_component() -> 
     concave[3:27, 3:27] = 240
     concave[9:27, 9:27] = 0
     assert text_enclosures._interior(
-        concave, [pymupdf.IRect(5, 5, 11, 11)], "#f0f0f0"
+        concave, [pymupdf.IRect(5, 5, 15, 15)], "#f0f0f0"
     ) is None
 
+
+
+def test_a_label_with_several_source_texts_gets_rectangles_around_all_of_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = SimpleNamespace(rect=pymupdf.Rect(0, 0, 100, 100))
+    monkeypatch.setattr(
+        text_enclosures, "_background_pixmap", lambda *args: Pixmap(_pixels())
+    )
+    two_sources = replace(
+        _placement(),
+        erase_regions=(BoundingBox(45, 50, 10, 5), BoundingBox(70, 50, 10, 5)),
+    )
+
+    result = text_enclosures.enclosed_text_boxes(page, [two_sources])
+
+    assert result[0]
+    # Some rectangle spans from the first source text to the second.
+    assert any(box.x <= 45 and box.x + box.width >= 80 for box in result[0])
+
+
+def _strips(clear: np.ndarray, source: pymupdf.IRect, rotation: int) -> list[pymupdf.IRect]:
+    return text_enclosures._source_rectangles(clear, source, 1.0, rotation)
+
+
+def test_source_rectangles_run_from_the_full_height_to_narrower_strips_around_the_source_text() -> None:
+    clear = np.ones((100, 160), dtype=np.uint8)
+    source = pymupdf.IRect(60, 40, 100, 60)
+
+    rects = _strips(clear, source, 0)
+
+    assert len(rects) == len(text_enclosures.ENCLOSURE_SOURCE_HEIGHT_FRACTIONS)
+    assert all(rect.x0 == 2 and rect.x1 == 158 for rect in rects)
+    heights = [rect.height for rect in rects]
+    assert heights[0] == source.height
+    assert heights == sorted(heights, reverse=True)
+    assert all(rect.y0 <= 50 <= rect.y1 for rect in rects)
+
+
+def test_source_rectangles_of_sideways_text_are_the_transposed_ones() -> None:
+    clear = np.ones((100, 160), dtype=np.uint8)
+    clear[:, 30] = 0
+    source = pymupdf.IRect(60, 40, 100, 60)
+    upright = _strips(clear, source, 0)
+
+    sideways = _strips(clear.T.copy(), text_enclosures._transposed(source), 90)
+
+    assert sideways == [text_enclosures._transposed(rect) for rect in upright]
+    assert _strips(clear.T.copy(), text_enclosures._transposed(source), 270) == sideways
+
+
+def test_a_source_strip_stops_at_the_blocked_columns_beside_the_text() -> None:
+    safe = np.ones((40, 100), dtype=np.uint8)
+    safe[:, 20] = 0
+    safe[:, 70] = 0
+    source = pymupdf.IRect(40, 15, 60, 25)
+
+    strip = text_enclosures._strip_around(safe, source, 1.0)
+
+    assert strip == pymupdf.IRect(21, 15, 70, 25)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pymupdf.IRect(300, 15, 320, 25),
+        pymupdf.IRect(40, 20, 60, 20),
+        pymupdf.IRect(40, 15, 41, 25),
+    ],
+)
+def test_no_strip_is_made_when_the_source_is_outside_or_flat_or_blocked(
+    source: pymupdf.IRect,
+) -> None:
+    safe = np.ones((40, 100), dtype=np.uint8)
+    safe[:, 40] = 0
+
+    assert text_enclosures._strip_around(safe, source, 1.0) is None
