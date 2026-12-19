@@ -15,6 +15,9 @@ from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
     Psycopg2ConnectionPool,
 )
+from translate_pdf.shared.database.utils.cache_repository import (
+    delete_cached_results,
+)
 from translate_pdf.shared.database.utils.cache_scope import use_cache_scope
 from translate_pdf.shared.database.utils.connection_provider import (
     as_connection_provider,
@@ -269,6 +272,15 @@ class TranslationSDK:
         with use_connection_provider(self._connection_provider):
             cached = load_cached_final_pdf(cache_key)
         return None if cached is None else cached.content
+
+    def delete_cache_scope(self, cache_scope: str) -> None:
+        """Delete everything that runs with this ``cache_scope`` stored.
+
+        This removes their documents with all pages, translations and PDFs. Series
+        and glossaries belong to no scope and stay. No run may be using the scope.
+        """
+        with use_connection_provider(self._connection_provider):
+            delete_cached_results(cache_scope)
 
     def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
         """Register a series, or add alternative titles to a registered one.
