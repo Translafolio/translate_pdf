@@ -163,7 +163,7 @@ class TranslationSDK:
             with (
                 use_connection_provider(self._connection_provider),
                 use_cache_scope(self._config.cache_scope),
-                use_event_listener(on_event),
+                use_event_listener(_with_source_pages(on_event, self._config.pages)),
             ):
                 may_guess_series = self._config.guess_series
                 series_match = (
@@ -201,7 +201,14 @@ class TranslationSDK:
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)
                     if cached is not None:
-                        report_event(RunEvent(RunEventKind.CACHE_HIT))
+                        report_event(
+                            RunEvent(
+                                RunEventKind.CACHE_HIT,
+                                completed_pages=cached.page_count,
+                                cached_pages=cached.page_count,
+                                total_pages=cached.page_count,
+                            )
+                        )
                         return TranslationResult(
                             content=cached.content,
                             page_count=cached.page_count,
@@ -423,6 +430,26 @@ class TranslationSDK:
             skip_translation=self._config.skip_translation,
             glossary=glossary,
         )
+
+
+def _with_source_pages(
+    listener: RunEventListener | None, pages: Sequence[int] | None
+) -> RunEventListener | None:
+    """Report selected pages by their number in the source PDF.
+
+    The steps only see a PDF of the selected pages, which they count from 1.
+    """
+    if listener is None or pages is None:
+        return listener
+    selected = sorted(set(pages))
+
+    def report(event: RunEvent) -> None:
+        """Pass an event on with the page number the host knows."""
+        if event.page is not None:
+            event = replace(event, page=selected[event.page - 1])
+        listener(event)
+
+    return report
 
 
 def _match_series_from_logos(ocr_result: Ocr2PdfMetadata) -> SeriesMatch | None:

@@ -22,6 +22,11 @@ from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermK
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.progress.model.run_event import (
+    RunEvent,
+    RunEventKind,
+    RunStep,
+)
 from translate_pdf.shared.series.model.series import Series
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
@@ -88,6 +93,23 @@ def test_translate_cache_hit_returns_cached_result(
     assert result.cache_hit
 
 
+def test_translate_cache_hit_reports_the_pages_of_the_cached_pdf(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    events: list[RunEvent] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: RenderedPdf(pdf_content, 3))
+
+    _sdk().translate(pdf_content, on_event=events.append)
+
+    assert events == [
+        RunEvent(
+            RunEventKind.CACHE_HIT, completed_pages=3, cached_pages=3, total_pages=3
+        )
+    ]
+
+
 def test_translate_adds_the_cache_scope_to_the_cache_key_only_when_set(
     monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
 ) -> None:
@@ -132,6 +154,60 @@ def test_translate_keeps_the_cache_scope_active_only_while_steps_run(
     assert seen["ocr"] == seen["translation"]
     assert seen["ocr"] != digest
     assert scope_digest(digest) == digest
+
+
+def test_translate_reports_selected_pages_by_their_source_number(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    events: list[RunEvent] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: None)
+    monkeypatch.setattr(sdk_module, "save_cached_pdf", lambda *args: None)
+    monkeypatch.setattr(sdk_module, "select_pdf_pages", lambda path, *args: path)
+    client = _sdk(SdkConfig(pages=(16, 4)))
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    def run_ocr(*args: object) -> Ocr2PdfMetadata:
+        sdk_module.report_event(RunEvent(RunEventKind.PAGE_COMPLETED, page=1))
+        sdk_module.report_event(RunEvent(RunEventKind.PAGE_COMPLETED, page=2))
+        return _ocr()
+
+    def render(*args: object, **kwargs: object) -> None:
+        callback = cast(Callable[[RenderedPdf], None], kwargs["on_rendered_pdf"])
+        callback(RenderedPdf(pdf_content, 2))
+
+    monkeypatch.setattr(client, "_run_ocr", run_ocr)
+    monkeypatch.setattr(sdk_module, "run_text2pdf_step", render)
+
+    client.translate(pdf_content, on_event=events.append)
+
+    assert [event.page for event in events if event.page is not None] == [4, 16]
+
+
+def test_with_source_pages_maps_pages_and_passes_other_events_through() -> None:
+    events: list[RunEvent] = []
+    listener = sdk_module._with_source_pages(events.append, (16, 4, 16))
+    assert listener is not None
+
+    listener(RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=1, completed_pages=1))
+    listener(RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=2, completed_pages=2))
+    listener(RunEvent(RunEventKind.STEP_COMPLETED, step=RunStep.OCR, total_pages=2))
+
+    assert events == [
+        RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=4, completed_pages=1),
+        RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=16, completed_pages=2),
+        RunEvent(RunEventKind.STEP_COMPLETED, step=RunStep.OCR, total_pages=2),
+    ]
+
+
+def test_with_source_pages_keeps_the_listener_without_pages_or_a_listener() -> None:
+    def listener(event: RunEvent) -> None:
+        del event
+
+    assert sdk_module._with_source_pages(listener, None) is listener
+    assert sdk_module._with_source_pages(None, (4, 16)) is None
+    assert sdk_module._with_source_pages(None, None) is None
 
 
 def test_translate_generates_and_persists_pdf(

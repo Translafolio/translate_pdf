@@ -32,8 +32,9 @@ class RunEvent:
         kind: What happened.
         run_id: PostgreSQL processing run ID, or null for a final PDF cache hit.
         step: The step the event belongs to, or null for run-level events.
-        page: The 1-based page that was completed, on page events.
+        page: The 1-based page of the source PDF that was completed, on page events.
         completed_pages: Pages the step has finished so far, cached ones included.
+            On a final PDF cache hit, the three counts are the pages of that PDF.
         cached_pages: How many of the completed pages came from the cache.
         total_pages: Pages the step has to process.
         error_type: Exception class name, on a failed step.
