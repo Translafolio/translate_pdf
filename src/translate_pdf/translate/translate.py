@@ -400,7 +400,6 @@ def _raise_translation_request_error(
             provider_name=provider.name,
             model=provider.model,
             reason=reason,
-            source_texts=tuple(batch.spans.values()),
         ),
     )
     logger.error("%s", request_error)

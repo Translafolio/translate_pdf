@@ -3,16 +3,18 @@ from types import SimpleNamespace
 from translate_pdf.translate.model.translation_request_context import (
     TranslationRequestContext,
 )
+from translate_pdf.translate.model.translation_response_error import (
+    TranslationResponseError,
+)
 from translate_pdf.translate.utils.error_details import (
     _limit,
-    _redact_source_text,
     _response_header,
     _string_value,
     format_translation_request_error,
 )
 
 
-def test_translation_error_details_redact_document_text_and_bound_fields() -> None:
+def test_translation_error_details_omit_provider_message_and_bound_fields() -> None:
     class ProviderError(Exception):
         message = 'failed: confidential phrase and "tiny"'
         status_code = 503
@@ -44,7 +46,6 @@ def test_translation_error_details_redact_document_text_and_bound_fields() -> No
             provider_name="litellm",
             model="model",
             reason="failed",
-            source_texts=("confidential phrase", "tiny", ""),
         ),
     )
     message = str(error)
@@ -54,9 +55,9 @@ def test_translation_error_details_redact_document_text_and_bound_fields() -> No
     assert "provider_retries=3" in message
     assert "request_id=request" in message
     assert "retry_after=4" in message
-    assert "[document text]" in message
     assert "confidential phrase" not in message
     assert "tiny" not in message
+    assert "exception message" not in message
     assert "provider type" * 10 not in message
     assert "provider code" * 10 not in message
 
@@ -69,8 +70,6 @@ def test_translation_error_helpers_cover_header_and_type_fallbacks() -> None:
     assert _response_header(
         SimpleNamespace(response=SimpleNamespace(headers={"x": "value"})), ("missing", "x")
     ) == "value"
-    assert _redact_source_text("  hello\nworld  ", ["hello world"]) == "[document text]"
-    assert _redact_source_text("a tiny x", ["tiny"]) == "a [document text] x"
     assert _string_value("value") == "value"
     assert _string_value(10) == "10"
     assert _string_value(True) is None
@@ -79,11 +78,11 @@ def test_translation_error_helpers_cover_header_and_type_fallbacks() -> None:
     assert _limit("a long string", 8) == "a lon..."
 
 
-def test_translation_error_details_cover_empty_and_punctuation_only_messages() -> None:
-    def format_error(message: str, source_texts: list[str]) -> str:
+def test_translation_error_details_keep_only_our_own_reasons() -> None:
+    def format_error(error: Exception) -> str:
         return str(
             format_translation_request_error(
-                RuntimeError(message),
+                error,
                 TranslationRequestContext(
                     page_number=1,
                     batch_number=1,
@@ -97,10 +96,12 @@ def test_translation_error_details_cover_empty_and_punctuation_only_messages() -
                     provider_name="provider",
                     model="model",
                     reason="failure",
-                    source_texts=tuple(source_texts),
                 ),
             )
         )
 
-    assert "provider_message=" not in format_error("", [])
-    assert "!!!" in format_error("!!!", ["   ", "!!!"])
+    response_error = TranslationResponseError("empty model response")
+    assert format_error(response_error).endswith("detail=empty model response")
+    provider_error = format_error(RuntimeError("translated phrase"))
+    assert "translated phrase" not in provider_error
+    assert "detail=" not in provider_error

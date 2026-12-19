@@ -13,6 +13,7 @@ from dotenv import dotenv_values
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
 from translate_pdf.sdk.v1 import (
     DatabaseConfig,
+    DocumentType,
     Language,
     LlmModel,
     OCRConfig,
@@ -57,13 +58,15 @@ logger = logging.getLogger("translate_pdf.main")
 
 # Input documents, translated one after another: INPUT_DIRECTORY / "<name>.pdf".
 DOCUMENTS: list[str] = [
-    "DOCUMENT_NAME"
+    "1"
 ]
+# What the documents hold: MANGA for comics, DOCUMENT for papers, reports and books.
+DOCUMENT_TYPE = DocumentType.MANGA
 # Series of the documents, such as "One Piece", which selects its glossary.
 # None guesses it from each PDF's title or file name; a weak guess uses no glossary.
 SERIES: str | None = None
 # 1-based PDF pages to translate, such as (6, 14, 16); None translates every page.
-PAGES: tuple[int, ...] | None = None
+PAGES: tuple[int, ...] | None = (20, 45, 95)
 
 INPUT_DIRECTORY = Path("data/assets/input")
 OUTPUT_DIRECTORY = Path("data/assets/output")
@@ -72,9 +75,8 @@ OUTPUT_DIRECTORY = Path("data/assets/output")
 SOURCE_LANGUAGE = Language.JAPANESE
 TARGET_LANGUAGE = Language.ENGLISH
 
-
 # Reuse each stage independently using its own source and processing settings.
-NO_CACHE = False
+NO_CACHE = True
 WRITE_ARTIFACTS = True
 # True adds an OCR step and a text step copy of each page, with outlined boxes.
 DEBUG_MODE = False
@@ -82,16 +84,16 @@ SKIP_TRANSLATION = False
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+OCR_MODEL = LlmModel.DEEPSEEK_FLASH
 OCR_DPI = OCRDpi.MEDIUM
 OCR_MAX_WORKERS = 8
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 
@@ -180,10 +182,10 @@ def _run_application(
         if _translate_document(database_config, sdk_config, name) != 0
     ]
     logger.info(
-        "Run finished translated: %s failed: %s",
-        len(DOCUMENTS) - len(failed),
-        failed,
+        "Run finished translated: %s",
+        len(DOCUMENTS) - len(failed)
     )
+    logger.info("There was %s fails", len(failed))
     return 1 if failed else 0
 
 
@@ -283,6 +285,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
             ocr_dpi=OCR_DPI,
             max_workers=OCR_MAX_WORKERS,
             llm_ocr=LlmOcrConfig(model=OCR_MODEL, api_key=api_key),
+            document_type=DOCUMENT_TYPE,
         ),
         text2pdf=Text2PdfConfig(
             preserve_style=PRESERVE_STYLE,
@@ -310,6 +313,7 @@ def _summarize_sdk_config(
     return {
         "document": {
             "name": document_name,
+            "type": config.ocr.document_type.value,
             "sourceLanguage": config.source_language,
             "targetLanguage": config.target_language,
             "series": config.series,
