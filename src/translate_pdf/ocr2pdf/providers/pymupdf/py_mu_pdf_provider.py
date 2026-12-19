@@ -7,6 +7,7 @@ from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
 from ...utils.document_page import has_own_text, read_document_page
 from ...utils.metadata import extract_text_metadata
+from ...utils.tesseract import require_tesseract_language
 from .py_mu_pdf_page_provider import PyMuPDFPageProvider
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,8 @@ class PyMuPDFProvider(PyMuPDFPageProvider):
             )
             ocr_text = page.get_text(textpage=ocr_text_page)
         except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase) as error:
+            # Without Tesseract every page would fail alike: stop, don't fall back.
+            require_tesseract_language(ocr_config.ocr_language)
             logger.warning(
                 "OCR failed on page %s; retaining native text: "
                 "reason=%s native_text_length=%s error_type=%s",

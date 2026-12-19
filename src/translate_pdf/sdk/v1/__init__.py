@@ -4,6 +4,9 @@ from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
 from translate_pdf.ocr2pdf.model.llm_ocr_response_error import LlmOcrResponseError
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_dpi import OCRDpi
+from translate_pdf.ocr2pdf.model.ocr_engine_unavailable_error import (
+    OcrEngineUnavailableError,
+)
 from translate_pdf.ocr2pdf.model.ocr_provider_type import OcrProviderType
 from translate_pdf.shared.config.database import DatabaseConfig
 from translate_pdf.shared.database.model.connection_provider import (
@@ -52,6 +55,7 @@ __all__ = [
     "LlmOcrResponseError",
     "OCRConfig",
     "OCRDpi",
+    "OcrEngineUnavailableError",
     "OcrProviderType",
     "PdfValidationError",
     "Psycopg2ConnectionPool",

@@ -791,3 +791,27 @@ def test_a_page_missing_from_the_run_is_not_next_to_its_neighbours() -> None:
 
     assert translate_module._adjacent_page(pages, 0, 1) is None
     assert translate_module._adjacent_page(pages, 1, -1) is None
+
+
+@pytest.mark.parametrize("skip_translation", [False, True])
+def test_pages_are_translated_without_anyone_following_the_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip_translation: bool
+) -> None:
+    page = _page("one")
+    _patch_run(monkeypatch, tmp_path, page=page, source=_source())
+    _patch_batches(monkeypatch)
+
+    pages, cached_pages, translated_pages = translate_module._translate_run_pages(
+        [page],
+        {page.page: _source()},
+        12,
+        "en",
+        "es",
+        FakeProvider([{0: "uno"}]),
+        False,
+        skip_translation=skip_translation,
+    )
+
+    expected = "one" if skip_translation else "uno"
+    assert [span.translation.translation for span in pages[0].text] == [expected]
+    assert (cached_pages, translated_pages) == (0, 0 if skip_translation else 1)

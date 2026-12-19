@@ -6,6 +6,9 @@ import pymupdf
 import pytest
 
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
+from translate_pdf.ocr2pdf.model.ocr_engine_unavailable_error import (
+    OcrEngineUnavailableError,
+)
 from translate_pdf.ocr2pdf.model.ocr_result import OcrResult
 from translate_pdf.ocr2pdf.providers.pymupdf import py_mu_pdf_page_provider
 from translate_pdf.ocr2pdf.providers.pymupdf.py_mu_pdf_provider import PyMuPDFProvider
@@ -131,6 +134,11 @@ def test_native_text_path_and_ocr_selection_outcomes(
     assert rejected.ocr_attempted
     assert rejected.native_fallback
 
+    monkeypatch.setattr(
+        "translate_pdf.ocr2pdf.providers.pymupdf.py_mu_pdf_provider"
+        ".require_tesseract_language",
+        lambda _: None,
+    )
     page.ocr_error = RuntimeError("OCR unavailable")
     failed = provider.extract_page(page, OCRConfig())
     assert failed.text == "native"
@@ -139,6 +147,19 @@ def test_native_text_path_and_ocr_selection_outcomes(
 
     assert provider._is_ocr_text_improvement(" native ", "better OCR")
     assert not provider._is_ocr_text_improvement("same", " same ")
+
+
+def test_a_missing_ocr_engine_stops_instead_of_falling_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = PyMuPDFProvider()
+    monkeypatch.setattr(provider, "_get_ocr_reason", lambda *args: "needs OCR")
+    monkeypatch.setattr(pymupdf, "get_tessdata", lambda: str(tmp_path))
+    page = FakePage()
+    page.ocr_error = RuntimeError("OCR unavailable")
+
+    with pytest.raises(OcrEngineUnavailableError):
+        provider.extract_page(page, OCRConfig())
 
 
 def test_page_provider_page_count_iteration_and_selected_pages(

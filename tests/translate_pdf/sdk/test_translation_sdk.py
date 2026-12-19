@@ -343,3 +343,12 @@ def test_translate_selects_the_configured_pages(
     assert client.translate(pdf_content).content == pdf_content
     assert selected == [(1,)]
     assert cache_pages == [(1,)]
+
+
+def test_load_pdf_returns_stored_bytes_or_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = {"key": RenderedPdf(b"pdf", 1)}
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", stored.get)
+    client = _sdk()
+
+    assert client.load_pdf("key") == b"pdf"
+    assert client.load_pdf("missing") is None

@@ -195,3 +195,29 @@ def test_document_type_changes_the_ocr_hash_only_for_documents() -> None:
     assert document == repository.hash_ocr_configuration(
         "pymupdf", OCRConfig(document_type=DocumentType.DOCUMENT, max_workers=3)
     )
+
+
+def test_only_pages_that_passed_the_quality_check_are_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = Cursor()
+    _patch_connection(monkeypatch, cursor)
+
+    def save(quality: ExtractionQuality) -> list[str]:
+        cursor.calls.clear()
+        repository.save_page_extraction(
+            1,
+            2,
+            "content",
+            b"config",
+            PageExtractionMethod.OCR,
+            quality,
+            PageMetadata(2, []),
+        )
+        return [" ".join(query.split()[:3]) for query, _ in cursor.calls]
+
+    update = "UPDATE document_pages SET"
+    assert save(ExtractionQuality.PASSED) == ["INSERT INTO document_page_cache", update]
+    for quality in ExtractionQuality:
+        if quality is not ExtractionQuality.PASSED:
+            assert save(quality) == [update]

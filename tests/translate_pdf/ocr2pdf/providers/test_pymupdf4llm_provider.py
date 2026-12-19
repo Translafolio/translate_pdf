@@ -6,6 +6,9 @@ import pymupdf
 import pytest
 
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
+from translate_pdf.ocr2pdf.model.ocr_engine_unavailable_error import (
+    OcrEngineUnavailableError,
+)
 from translate_pdf.ocr2pdf.providers.pymupdf4llm import (
     py_mu_pdf4llm_provider as provider_module,
 )
@@ -167,6 +170,20 @@ def test_forced_ocr_callback_failure_is_reported_as_native_fallback(
     assert result.text == "native text"
     assert result.ocr_attempted
     assert result.native_fallback
+
+
+def test_a_missing_ocr_engine_stops_instead_of_falling_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = FakeLayoutAPI(_layout(3), invoke_ocr=True)
+    provider = PyMuPDF4LLMProvider()
+    provider._api = api
+    monkeypatch.setattr(provider_module.pymupdf, "get_tessdata", lambda: str(tmp_path))
+
+    with pytest.raises(OcrEngineUnavailableError):
+        provider.extract_page(FakePage(), OCRConfig())
+
+    assert api.layout_states == [True, False]
 
 
 def test_configured_ocr_checks_tesseract_and_uses_provider_adapter(

@@ -5,6 +5,7 @@ from functools import lru_cache
 import litellm
 import openai
 from litellm.llms.custom_httpx.http_handler import HTTPHandler
+from litellm.responses.bridge_check import responses_api_bridge_check
 
 from ..model.constant import OPENAI_PROVIDER
 from ..model.llm_config import LlmConfig
@@ -19,10 +20,10 @@ def build_model_client(config: LlmConfig) -> openai.OpenAI | HTTPHandler | None:
     """
     if config.verify_tls and config.follow_redirects:
         return None
-    _, provider, _, _ = litellm.get_llm_provider(
+    model, provider, _, _ = litellm.get_llm_provider(
         model=config.model, api_base=config.resolved_api_base
     )
-    if provider == OPENAI_PROVIDER:
+    if provider == OPENAI_PROVIDER and not _uses_responses_api(model, provider):
         return openai.OpenAI(
             api_key=config.api_key,
             base_url=config.resolved_api_base,
@@ -30,6 +31,15 @@ def build_model_client(config: LlmConfig) -> openai.OpenAI | HTTPHandler | None:
             http_client=_openai_http_client(config.verify_tls, config.follow_redirects),
         )
     return _http_handler(config.verify_tls, config.follow_redirects)
+
+
+def _uses_responses_api(model: str, provider: str) -> bool:
+    """Tell whether LiteLLM sends this model to OpenAI's Responses API.
+
+    That path silently ignores an OpenAI client and only accepts an HTTPHandler.
+    """
+    model_info, _ = responses_api_bridge_check(model, provider)
+    return model_info.get("mode") == "responses"
 
 
 @lru_cache

@@ -38,6 +38,17 @@ def test_configuration_models_validate_options_and_derive_settings() -> None:
     ):
         with pytest.raises(ValueError):
             LlmConfig(**kwargs)
+    for kwargs in ({"verify_tls": 1}, {"follow_redirects": None}):
+        with pytest.raises(TypeError, match="must be a boolean"):
+            LlmConfig("model", **kwargs)
+    # Only an unverified connection changes the cache-safe settings.
+    verified = LlmConfig("model").public_settings
+    assert "verify_tls" not in verified
+    assert LlmConfig("model", follow_redirects=False).public_settings == verified
+    assert LlmConfig("model", verify_tls=False).public_settings == {
+        **verified,
+        "verify_tls": False,
+    }
     defaults = OCRConfig()
     assert defaults.ocr_language is Language.JAPANESE
     assert defaults.ocr_dpi is OCRDpi.MEDIUM
