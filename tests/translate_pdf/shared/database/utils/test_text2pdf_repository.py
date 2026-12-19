@@ -7,6 +7,10 @@ import pytest
 from psycopg2.errors import UndefinedTable
 
 from translate_pdf.shared.database.utils import text2pdf_repository as repository
+from translate_pdf.shared.database.utils.cache_scope import (
+    scope_digest,
+    use_cache_scope,
+)
 
 
 class Cursor:
@@ -131,3 +135,40 @@ def test_save_cached_pdf_and_page_plan_issue_upserts(
     repository.save_text2pdf_page_plan(4, 1, {"mode": "visual"})
 
     assert cursor.execute.call_count == 2
+
+
+def test_layout_cache_uses_the_scoped_key_for_every_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(
+        monkeypatch, [({"placements": []},), ({"placements": []},)]
+    )
+
+    with use_cache_scope("user-1"):
+        scoped = scope_digest(b"key")
+        repository.get_cached_text2pdf_layout(b"key")
+        repository.save_cached_text2pdf_layout(b"key", {"placements": []})
+
+    assert scoped != b"key"
+    select, insert, read_back = cursor.calls
+    assert select[1] == (scoped,)
+    assert insert[1] is not None
+    assert insert[1][0] == scoped
+    assert read_back[1] == (scoped,)
+
+
+def test_layout_cache_uses_the_original_key_without_a_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(
+        monkeypatch, [({"placements": []},), ({"placements": []},)]
+    )
+
+    repository.get_cached_text2pdf_layout(b"key")
+    repository.save_cached_text2pdf_layout(b"key", {"placements": []})
+
+    select, insert, read_back = cursor.calls
+    assert select[1] == (b"key",)
+    assert insert[1] is not None
+    assert insert[1][0] == b"key"
+    assert read_back[1] == (b"key",)

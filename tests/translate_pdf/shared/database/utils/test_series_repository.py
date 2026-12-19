@@ -6,6 +6,10 @@ from typing import Self
 import pytest
 
 from translate_pdf.shared.database.utils import series_repository as repository
+from translate_pdf.shared.database.utils.cache_scope import (
+    scope_digest,
+    use_cache_scope,
+)
 from translate_pdf.shared.series.model.series import Series
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
@@ -116,6 +120,20 @@ def test_get_reusable_document_series(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert match == SeriesMatch(Series(3, "One Piece"), SeriesMatchSource.DOCUMENT, 1.0)
     assert cursor.calls[0][1] == (b"sha", ["EXPLICIT", "DOCUMENT", "PAGE"])
+
+
+def test_get_reusable_document_series_looks_up_the_scoped_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = Cursor(ones=[None])
+    _patch_connection(monkeypatch, cursor)
+
+    with use_cache_scope("user-1"):
+        repository.get_reusable_document_series(b"sha")
+        scoped = scope_digest(b"sha")
+
+    assert scoped != b"sha"
+    assert cursor.calls[0][1] == (scoped, ["EXPLICIT", "DOCUMENT", "PAGE"])
 
 
 def test_assign_document_series(monkeypatch: pytest.MonkeyPatch) -> None:

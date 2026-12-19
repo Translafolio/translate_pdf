@@ -16,6 +16,7 @@ from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
+from translate_pdf.shared.database.utils.cache_scope import scope_digest
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
@@ -85,6 +86,52 @@ def test_translate_cache_hit_returns_cached_result(
     assert result.content == pdf_content
     assert result.page_count == 3
     assert result.cache_hit
+
+
+def test_translate_adds_the_cache_scope_to_the_cache_key_only_when_set(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    settings: list[dict[str, object]] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(
+        sdk_module,
+        "hash_final_pdf_cache_settings",
+        lambda value: settings.append(dict(value)) or "key",
+    )
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: RenderedPdf(pdf_content, 1))
+
+    _sdk(SdkConfig(cache_scope="user-1")).translate(pdf_content)
+    _sdk().translate(pdf_content)
+
+    assert settings == [{"cache_scope": "user-1"}, {}]
+
+
+def test_translate_keeps_the_cache_scope_active_only_while_steps_run(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    digest = b"digest"
+    seen: dict[str, bytes] = {}
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    _patch_render(monkeypatch, pdf_content)
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: None)
+    client = _sdk(SdkConfig(cache_scope="user-1"))
+
+    def run_ocr(*args: object) -> Ocr2PdfMetadata:
+        seen["ocr"] = scope_digest(digest)
+        return _ocr()
+
+    def run_translation(*args: object) -> TranslationMetadata:
+        seen["translation"] = scope_digest(digest)
+        return _translation()
+
+    monkeypatch.setattr(client, "_run_ocr", run_ocr)
+    monkeypatch.setattr(client, "_run_translation", run_translation)
+
+    client.translate(pdf_content)
+
+    assert seen["ocr"] == seen["translation"]
+    assert seen["ocr"] != digest
+    assert scope_digest(digest) == digest
 
 
 def test_translate_generates_and_persists_pdf(

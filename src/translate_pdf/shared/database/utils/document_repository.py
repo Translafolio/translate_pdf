@@ -39,6 +39,7 @@ from ...model.extraction_quality import ExtractionQuality
 from ...model.page_extraction_method import PageExtractionMethod
 from ..model.cached_page import CachedPage
 from ..model.constant import OCR_CACHE_VERSION
+from .cache_scope import current_cache_scope, scope_digest
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +127,10 @@ def get_or_create_document(
     with open_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """
-            INSERT INTO documents (file_name, file_path, file_sha256, total_pages)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO documents (
+                file_name, file_path, file_sha256, total_pages, cache_scope
+            )
+            VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (file_sha256) DO UPDATE SET
                 file_name = EXCLUDED.file_name,
                 file_path = EXCLUDED.file_path,
@@ -138,8 +141,9 @@ def get_or_create_document(
             (
                 file_name,
                 file_path.resolve().as_posix() if file_path is not None else None,
-                file_sha256,
+                scope_digest(file_sha256),
                 total_pages,
+                current_cache_scope(),
             ),
         )
         row = cursor.fetchone()
@@ -157,7 +161,7 @@ def get_document_by_sha256(file_sha256: bytes) -> Document | None:
             FROM documents
             WHERE file_sha256 = %s
             """,
-            (file_sha256,),
+            (scope_digest(file_sha256),),
         )
         row = cursor.fetchone()
         return None if row is None else _document_from_row(row)

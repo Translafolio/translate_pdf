@@ -15,6 +15,7 @@ from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
     Psycopg2ConnectionPool,
 )
+from translate_pdf.shared.database.utils.cache_scope import use_cache_scope
 from translate_pdf.shared.database.utils.connection_provider import (
     as_connection_provider,
 )
@@ -158,6 +159,7 @@ class TranslationSDK:
 
             with (
                 use_connection_provider(self._connection_provider),
+                use_cache_scope(self._config.cache_scope),
                 use_event_listener(on_event),
             ):
                 may_guess_series = self._config.guess_series
@@ -190,6 +192,8 @@ class TranslationSDK:
                     # A PDF stored under the usual key may have used a glossary that
                     # was guessed from a title logo, after the key was built.
                     cache_settings["guess_series"] = False
+                if self._config.cache_scope is not None:
+                    cache_settings["cache_scope"] = self._config.cache_scope
                 cache_key = hash_final_pdf_cache_settings(cache_settings)
                 if not self._config.no_cache:
                     cached = load_cached_final_pdf(cache_key)

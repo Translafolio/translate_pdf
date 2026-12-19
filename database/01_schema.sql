@@ -154,7 +154,10 @@ CREATE TABLE IF NOT EXISTS documents (
     -- file metadata
     file_name VARCHAR(255) NOT NULL,
     file_path VARCHAR(512),
+    -- With a cache scope, the hash covers the scope as well, so each scope has
+    -- a document of its own for the same file.
     file_sha256 BYTEA NOT NULL,
+    cache_scope VARCHAR(255),
     total_pages INTEGER NOT NULL,
     -- Series the document belongs to, and how that was decided. A guess from
     -- metadata or the file name is a hint, kept with its match score.
@@ -190,6 +193,11 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE INDEX IF NOT EXISTS idx_document_series
     ON documents (series_id)
     WHERE series_id IS NOT NULL;
+
+-- Finds everything that has to go when a scope is deleted.
+CREATE INDEX IF NOT EXISTS idx_document_cache_scope
+    ON documents (cache_scope)
+    WHERE cache_scope IS NOT NULL;
 
 
 -- =============================================
@@ -641,10 +649,15 @@ CREATE INDEX IF NOT EXISTS idx_text2pdf_cache_run ON text2pdf_cache (run_id);
 
 CREATE TABLE IF NOT EXISTS text2pdf_layout_cache (
     cache_key BYTEA PRIMARY KEY CHECK (octet_length(cache_key) = 32),
+    cache_scope VARCHAR(255),
     response JSONB NOT NULL CHECK (jsonb_typeof(response) = 'object'),
     created_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_layout_cache_scope
+    ON text2pdf_layout_cache (cache_scope)
+    WHERE cache_scope IS NOT NULL;
 
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM :"app_user";
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM :"app_user";

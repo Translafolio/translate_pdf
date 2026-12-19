@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.ocr2pdf.model.ocr_provider_type import OcrProviderType
 from translate_pdf.shared.config.model.constant import DEFAULT_TARGET_LANGUAGE
+from translate_pdf.shared.database.model.constant import CACHE_SCOPE_MAX_LENGTH
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.pdf.model.constant import MAX_PDF_PAGE_COUNT
 from translate_pdf.shared.series.model.constant import SERIES_TITLE_MAX_LENGTH
@@ -42,6 +43,9 @@ class SdkConfig:
         guess_series: Whether to guess the series when ``series`` is omitted.
             Turn it off when several users share the database: otherwise one
             user's series and glossary can be applied to another's document.
+        cache_scope: Optional name of the owner of the cached results, such as a
+            user ID. Cached pages, translations, layouts and PDFs are only reused
+            by runs with the same scope. None is a scope of its own.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR
@@ -58,6 +62,7 @@ class SdkConfig:
     series: str | None = None
     pages: tuple[int, ...] | None = None
     guess_series: bool = True
+    cache_scope: str | None = None
 
     def __post_init__(self) -> None:
         """Validate settings and reject values with incompatible types."""
@@ -83,6 +88,15 @@ class SdkConfig:
             raise TypeError("skip_translation must be a boolean")
         if not isinstance(self.guess_series, bool):
             raise TypeError("guess_series must be a boolean")
+        if self.cache_scope is not None:
+            if not isinstance(self.cache_scope, str):
+                raise TypeError("cache_scope must be a string or None")
+            if not self.cache_scope.strip():
+                raise ValueError("cache_scope must not be blank")
+            if len(self.cache_scope) > CACHE_SCOPE_MAX_LENGTH:
+                raise ValueError(
+                    f"cache_scope must be at most {CACHE_SCOPE_MAX_LENGTH} characters"
+                )
         if self.series is not None:
             if not isinstance(self.series, str):
                 raise TypeError("series must be a string or None")
