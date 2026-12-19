@@ -17,6 +17,9 @@ from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
 from translate_pdf.shared.database.utils.cache_scope import scope_digest
+from translate_pdf.shared.database.utils.connection_scope import (
+    current_connection_provider,
+)
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
@@ -531,3 +534,20 @@ def test_load_pdf_returns_stored_bytes_or_none(monkeypatch: pytest.MonkeyPatch) 
 
     assert client.load_pdf("key") == b"pdf"
     assert client.load_pdf("missing") is None
+
+
+def test_delete_cache_scope_deletes_with_the_sdk_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        sdk_module,
+        "delete_cached_results",
+        lambda scope: deleted.append((scope, current_connection_provider())),
+    )
+    client = _sdk()
+
+    client.delete_cache_scope("user-1")
+
+    assert deleted == [("user-1", client._connection_provider)]
+    assert current_connection_provider() is None

@@ -30,6 +30,7 @@ from translate_pdf.translate.model.translation_provider_type import (
         ("guess_series", 1, "guess_series"),
         ("cache_scope", 1, "cache_scope must be a string"),
         ("cache_scope", "  ", "cache_scope must not be blank"),
+        ("cache_scope", "x" * 256, "cache_scope must be at most"),
         ("series", 1, "series must be a string"),
         ("series", "  ", "series must not be blank"),
         ("series", "x" * 256, "series must be at most"),
