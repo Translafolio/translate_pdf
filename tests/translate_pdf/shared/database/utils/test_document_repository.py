@@ -11,6 +11,11 @@ import pytest
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox, PageMetadata, TextMetadata
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
 from translate_pdf.shared.database.utils import document_repository as repository
+from translate_pdf.shared.database.utils.cache_scope import (
+    scope_digest,
+    use_cache_scope,
+)
+from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.model.extraction_quality import ExtractionQuality
 from translate_pdf.shared.model.page_extraction_method import PageExtractionMethod
 
@@ -125,6 +130,30 @@ def test_document_repository_create_and_lookup(monkeypatch: pytest.MonkeyPatch, 
             repository._document_from_row(row)
 
 
+def test_document_lookup_and_creation_use_the_scoped_digest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    row = (1, "doc.pdf", str(tmp_path / "doc.pdf"), memoryview(b"hash"), "2", datetime.now(), datetime.now())
+    cursor = Cursor(one=row)
+    _patch_connection(monkeypatch, cursor)
+
+    with use_cache_scope("user-1"):
+        scoped = scope_digest(b"hash")
+        repository.get_or_create_document(tmp_path / "doc.pdf", "doc.pdf", b"hash", 2)
+        repository.get_document_by_sha256(b"hash")
+    repository.get_or_create_document(tmp_path / "doc.pdf", "doc.pdf", b"hash", 2)
+    repository.get_document_by_sha256(b"hash")
+
+    assert scoped != b"hash"
+    created, looked_up, created_plain, looked_up_plain = cursor.calls
+    assert created[1] is not None
+    assert created[1][2] == scoped
+    assert looked_up[1] == (scoped,)
+    assert created_plain[1] is not None
+    assert created_plain[1][2] == b"hash"
+    assert looked_up_plain[1] == (b"hash",)
+
+
 def test_cached_pages_filters_integrity_and_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     cursor = Cursor()
     _patch_connection(monkeypatch, cursor)
@@ -179,3 +208,44 @@ def test_page_extraction_persistence_and_metadata_validation(monkeypatch: pytest
     for value in (True, float("nan"), None):
         with pytest.raises((TypeError, ValueError)):
             repository._as_float(value)
+
+
+def test_document_type_changes_the_ocr_hash_only_for_documents() -> None:
+    comic = repository.hash_ocr_configuration("pymupdf", OCRConfig())
+    document = repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.DOCUMENT)
+    )
+
+    assert comic == repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.MANGA)
+    )
+    assert document != comic
+    assert document == repository.hash_ocr_configuration(
+        "pymupdf", OCRConfig(document_type=DocumentType.DOCUMENT, max_workers=3)
+    )
+
+
+def test_only_pages_that_passed_the_quality_check_are_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = Cursor()
+    _patch_connection(monkeypatch, cursor)
+
+    def save(quality: ExtractionQuality) -> list[str]:
+        cursor.calls.clear()
+        repository.save_page_extraction(
+            1,
+            2,
+            "content",
+            b"config",
+            PageExtractionMethod.OCR,
+            quality,
+            PageMetadata(2, []),
+        )
+        return [" ".join(query.split()[:3]) for query, _ in cursor.calls]
+
+    update = "UPDATE document_pages SET"
+    assert save(ExtractionQuality.PASSED) == ["INSERT INTO document_page_cache", update]
+    for quality in ExtractionQuality:
+        if quality is not ExtractionQuality.PASSED:
+            assert save(quality) == [update]

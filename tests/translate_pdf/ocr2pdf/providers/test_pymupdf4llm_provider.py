@@ -2,9 +2,13 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pymupdf
 import pytest
 
 from translate_pdf.ocr2pdf.model.ocr_config import OCRConfig
+from translate_pdf.ocr2pdf.model.ocr_engine_unavailable_error import (
+    OcrEngineUnavailableError,
+)
 from translate_pdf.ocr2pdf.providers.pymupdf4llm import (
     py_mu_pdf4llm_provider as provider_module,
 )
@@ -18,6 +22,7 @@ from translate_pdf.ocr2pdf.providers.rapidocr.rapidocr_provider import RapidOCRP
 from translate_pdf.ocr2pdf.providers.rapidtess.rapidtess_provider import (
     RapidTessProvider,
 )
+from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.language.model.language import Language
 
 
@@ -167,6 +172,20 @@ def test_forced_ocr_callback_failure_is_reported_as_native_fallback(
     assert result.native_fallback
 
 
+def test_a_missing_ocr_engine_stops_instead_of_falling_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = FakeLayoutAPI(_layout(3), invoke_ocr=True)
+    provider = PyMuPDF4LLMProvider()
+    provider._api = api
+    monkeypatch.setattr(provider_module.pymupdf, "get_tessdata", lambda: str(tmp_path))
+
+    with pytest.raises(OcrEngineUnavailableError):
+        provider.extract_page(FakePage(), OCRConfig())
+
+    assert api.layout_states == [True, False]
+
+
 def test_configured_ocr_checks_tesseract_and_uses_provider_adapter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -272,3 +291,48 @@ def test_orphan_page_is_rejected_before_layout_request() -> None:
             lambda *_: None,
             force_ocr=False,
         )
+
+
+DOCUMENT_TEXT = "A sentence of ordinary words for the page to hold. " * 4
+DOCUMENT_CONFIG = OCRConfig(document_type=DocumentType.DOCUMENT)
+
+
+def _document_page(text: str = DOCUMENT_TEXT) -> pymupdf.Page:
+    page = pymupdf.open().new_page(width=300, height=400)
+    if text:
+        page.insert_textbox(
+            pymupdf.Rect(20, 20, 280, 200), text, fontname="helv", fontsize=10
+        )
+    return page
+
+
+def test_a_document_page_with_its_own_text_is_read_without_ocr() -> None:
+    api = FakeLayoutAPI(_layout(1, "ignored"))
+    provider = PyMuPDF4LLMProvider()
+    provider._api = api
+    page = _document_page()
+
+    result = provider.extract_page(page, DOCUMENT_CONFIG)
+
+    assert api.request["use_ocr"] is False
+    assert api.request["force_ocr"] is False
+    assert " ".join(result.text.split()) == " ".join(DOCUMENT_TEXT.split())
+    assert not result.ocr_attempted
+    assert not result.native_fallback
+    assert api.layout_states == [True, False]
+
+
+def test_a_scanned_document_page_is_read_from_the_recognized_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = FakeLayoutAPI(_layout(1, "Recognized line"), invoke_ocr=True)
+    provider = PyMuPDF4LLMProvider()
+    provider._api = api
+    monkeypatch.setattr(provider, "_run_configured_ocr", lambda *a, **k: None)
+
+    result = provider.extract_page(_document_page(""), DOCUMENT_CONFIG)
+
+    assert api.request["use_ocr"] is True
+    assert result.text == "Recognized line\n"
+    assert result.ocr_attempted
+    assert not result.native_fallback

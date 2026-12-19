@@ -15,4 +15,3 @@ class TranslationRequestContext:
     provider_name: str
     model: str
     reason: str
-    source_texts: tuple[str, ...]

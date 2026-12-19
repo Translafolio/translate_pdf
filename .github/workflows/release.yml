@@ -2,8 +2,10 @@ name: Build and release
 
 # A run that failed partway can be re-run, or started again from the Actions tab:
 # it releases the latest main and reuses the version commit and tag already there.
+# Only a merged pull request into main releases; closing one unmerged does not.
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches:
       - main
   workflow_dispatch:
@@ -17,10 +19,7 @@ concurrency:
 
 jobs:
   release:
-    # The stable version commit pushed below must not start another release.
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      !startsWith(github.event.head_commit.message, 'chore: set stable version ')
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       # Set the VERSION_BUMP_TOKEN secret to a personal access token when main is
@@ -73,27 +72,3 @@ jobs:
           files: |
             dist/*.whl
             dist/translate-pdf-source.zip
-
-  # main gets the stable version commit that develop lacks. It is merged back, and
-  # develop then starts the next beta cycle, because only main holds stable
-  # versions: 1.2.2 on main gives 1.2.3b1 on develop.
-  sync-develop:
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out develop
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: develop
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: "3.14"
-
-      - name: Merge main into develop and start the next beta version
-        env:
-          GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
-        run: bash .github/scripts/version.sh sync-develop

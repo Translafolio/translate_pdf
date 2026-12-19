@@ -50,6 +50,7 @@ def _setup_pipeline(
         *,
         layout_config: object,
         layout_cache_enabled: bool,
+        document_type: object,
         on_rendered_pdf: Callable[[RenderedPdf], None],
         write_artifacts: bool,
     ) -> None:
@@ -60,6 +61,7 @@ def _setup_pipeline(
                 {
                     "layout_config": layout_config,
                     "layout_cache_enabled": layout_cache_enabled,
+                    "document_type": document_type,
                     "on_rendered_pdf": on_rendered_pdf,
                     "write_artifacts": write_artifacts,
                 },

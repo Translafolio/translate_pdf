@@ -18,6 +18,8 @@ from ...shared.litellm.utils.token_usage import (
 )
 from ...shared.model.extraction_quality import ExtractionQuality
 from ...shared.model.page_extraction_method import PageExtractionMethod
+from ...shared.progress.model.run_event import RunStep
+from ...shared.progress.utils.run_progress import StepProgress
 from ..model.llm_ocr_response_error import LlmOcrResponseError
 from ..model.metadata import Ocr2PdfMetadata, PageMetadata
 from ..model.ocr_config import OCRConfig
@@ -107,6 +109,7 @@ def process_pdf_text_extraction(
     token_usage = TokenUsageCollector()
     low_confidence_pages: list[int] = []
     ocr_attempted = False
+    progress = StepProgress(run_id, RunStep.OCR)
     logger.info(
         "PDF text extraction started input: %s output: %s",
         input_path.as_posix(),
@@ -129,6 +132,7 @@ def process_pdf_text_extraction(
                 or cached_page.extraction_method is not PageExtractionMethod.NATIVE
             )
 
+        progress.start(page_count, len(cached_pages))
         missing_page_numbers = [
             page_number
             for page_number in range(1, page_count + 1)
@@ -181,6 +185,7 @@ def process_pdf_text_extraction(
                 page_content_by_number[result.page_number] = result.text
                 page_metadata_by_number[result.page_number] = metadata
                 remaining_page_numbers.remove(result.page_number)
+                progress.complete_page(result.page_number)
 
         if remaining_page_numbers or len(page_content_by_number) != page_count:
             raise RuntimeError("OCR extraction did not produce all PDF pages")
@@ -202,6 +207,7 @@ def process_pdf_text_extraction(
             token_usage,
             write_artifacts,
         )
+        progress.fail(error)
         raise
 
     duration_seconds = perf_counter() - started_at
@@ -211,7 +217,7 @@ def process_pdf_text_extraction(
         ocr_attempted,
         output_file.as_posix(),
     )
-    return write_step_reports(
+    step_metadata = write_step_reports(
         run_id,
         document_id,
         input_artifact_path,
@@ -227,6 +233,8 @@ def process_pdf_text_extraction(
         write_artifacts=write_artifacts,
         low_confidence_pages=sorted(low_confidence_pages),
     )
+    progress.complete()
+    return step_metadata
 
 
 def _read_cached_extractions(

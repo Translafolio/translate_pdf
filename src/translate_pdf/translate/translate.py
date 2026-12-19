@@ -35,6 +35,8 @@ from ..shared.glossary.utils.term_matching import select_page_terms
 from ..shared.language.utils.language_tag import normalize_source_language
 from ..shared.litellm.utils.payload import compact_json
 from ..shared.litellm.utils.token_usage import TokenUsageCollector, track_token_usage
+from ..shared.progress.model.run_event import RunStep
+from ..shared.progress.utils.run_progress import StepProgress
 from ..shared.prompt_guard.model.constant import INSTRUCTION_SPAN_PROMPT
 from ..shared.prompt_guard.utils.instruction_detection import (
     guarded_prompt_version,
@@ -43,6 +45,7 @@ from ..shared.prompt_guard.utils.instruction_detection import (
 from .model.constant import (
     CONTEXT_SAFETY_TOKENS,
     DEFAULT_TRANSLATION_MODEL,
+    DOCUMENT_MARK_RETRY_PROMPT,
     TRANSLATION_PROMPT,
     TRANSLATION_PROMPT_VERSION,
 )
@@ -50,6 +53,7 @@ from .model.metadata import (
     TranslatedPageMetadata,
     TranslationMetadata,
 )
+from .model.prepared_page import PreparedPage
 from .model.text_batch import TranslationBatch
 from .model.translation_provider_config import TranslationProviderConfig
 from .model.translation_provider_type import TranslationProviderType
@@ -63,9 +67,17 @@ from .utils.batching import (
     estimate_translation_batch,
     split_translation_batch,
 )
+from .utils.document_translation import (
+    document_prompt_version,
+    find_changed_marks,
+    finish_translations,
+    may_stay_unchanged,
+    prepare_page,
+)
 from .utils.echo import find_unchanged_text_ids
 from .utils.error_details import format_translation_request_error
 from .utils.metadata import get_translation_path, write_translation_metadata
+from .utils.protected_text import read_marks
 from .utils.retry import is_context_window_error, is_output_repetition_error
 from .utils.step_report import write_translation_step_report
 from .utils.translation_cache import _build_translated_page, _restore_cached_page
@@ -84,12 +96,20 @@ def _translate_page(
     target_language: str,
     provider: TranslationProvider,
     glossary_terms: Sequence[GlossaryTerm] = (),
+    prepared: PreparedPage | None = None,
 ) -> TranslatedPageMetadata:
     if source_language == target_language:
         return _build_translated_page(page, {}, {})
-    prompt = TRANSLATION_PROMPT.format(
-        source_language=source_language, target_language=target_language
-    ) + build_glossary_prompt(glossary_terms)
+    source_page = page
+    prepared = prepared or prepare_page(page)
+    page = prepared.page
+    prompt = (
+        TRANSLATION_PROMPT.format(
+            source_language=source_language, target_language=target_language
+        )
+        + prepared.prompt
+        + build_glossary_prompt(glossary_terms)
+    )
     isolated_ids = instruction_span_ids(span.text for span in page.text)
     batches = batch_page_spans(
         _without_spans(page, isolated_ids),
@@ -154,6 +174,17 @@ def _translate_page(
         )
         if batch_translations is None:
             continue
+        _handle_changed_marks(
+            page,
+            current_request,
+            batch_translations,
+            prepared.protected,
+            request_prompt=request_prompt,
+            provider=provider,
+            pending_batches=pending_batches,
+            translations=translations,
+            warnings=warnings,
+        )
         if _handle_unchanged_translations(
             page,
             current_request,
@@ -184,7 +215,9 @@ def _translate_page(
             perf_counter() - batch_started_at,
         )
 
-    return _build_translated_page(page, translations, warnings)
+    return _build_translated_page(
+        source_page, finish_translations(source_page, prepared, translations), warnings
+    )
 
 
 def _without_spans(page: PageMetadata, span_ids: frozenset[int]) -> PageMetadata:
@@ -369,11 +402,56 @@ def _raise_translation_request_error(
             provider_name=provider.name,
             model=provider.model,
             reason=reason,
-            source_texts=tuple(batch.spans.values()),
         ),
     )
     logger.error("%s", request_error)
     raise request_error from error
+
+
+def _handle_changed_marks(
+    page: PageMetadata,
+    current_request: PendingTranslationBatch,
+    batch_translations: dict[int, str],
+    protected: dict[str, str],
+    *,
+    request_prompt: str,
+    provider: TranslationProvider,
+    pending_batches: list[PendingTranslationBatch],
+    translations: dict[int, str],
+    warnings: dict[int, str],
+) -> None:
+    """Take out translations that lost a formula or link, to ask for them once more."""
+    batch, batch_number, split_path = current_request
+    for span_id in sorted(
+        find_changed_marks(batch.spans, batch_translations, protected)
+    ):
+        del batch_translations[span_id]
+        retried = "marks" in split_path
+        logger.warning(
+            "Translation changed protected text page: %s span_id: %s action: %s",
+            page.page,
+            span_id,
+            "keep the source" if retried else "retry alone",
+        )
+        source = batch.spans[span_id]
+        if retried:
+            translations[span_id] = source
+            warnings[span_id] = (
+                "Translation lost a formula or link, so the source text was kept."
+            )
+            continue
+        retry_prompt = request_prompt + DOCUMENT_MARK_RETRY_PROMPT.format(
+            marks=" ".join(read_marks(source)) or "none"
+        )
+        pending_batches.append(
+            (
+                estimate_translation_batch(
+                    {span_id: source}, page.page, retry_prompt, provider.model
+                ),
+                batch_number,
+                (*split_path, "marks"),
+            )
+        )
 
 
 def _handle_unchanged_translations(
@@ -399,6 +477,11 @@ def _handle_unchanged_translations(
         source_language,
         target_language,
     )
+    unchanged_ids = {
+        span_id
+        for span_id in unchanged_ids
+        if not may_stay_unchanged(page.text[span_id])
+    }
     if not unchanged_ids:
         return False
 
@@ -613,6 +696,8 @@ def _run_translate_step(
     )
     cached_pages = 0
     translated_pages = 0
+    step_progress = StepProgress(run_id, RunStep.TRANSLATION)
+    step_progress.start(len(ocr_step.data))
     try:
         page_sources = get_translation_page_sources(ocr_step.document_id)
         _validate_translation_sources(ocr_step, page_sources)
@@ -629,6 +714,7 @@ def _run_translate_step(
             no_cache,
             skip_translation=skip_translation,
             glossary=glossary,
+            step_progress=step_progress,
         )
 
         result = write_translation_metadata(
@@ -660,6 +746,7 @@ def _run_translate_step(
             token_usage=token_usage.snapshot(),
             write_artifacts=write_artifacts,
         )
+        step_progress.fail(error)
         raise
     write_translation_step_report(
         run_id,
@@ -673,6 +760,7 @@ def _run_translate_step(
         token_usage=token_usage.snapshot(),
         write_artifacts=write_artifacts,
     )
+    step_progress.complete()
     logger.info(
         "Translation completed pages: %s cached_pages: %s translated_pages: %s "
         "elapsed_seconds: %.3f output: %s",
@@ -730,15 +818,18 @@ def _translate_run_pages(
     *,
     skip_translation: bool = False,
     glossary: Sequence[GlossaryTerm] = (),
+    step_progress: StepProgress | None = None,
 ) -> tuple[list[TranslatedPageMetadata], int, int]:
     pages: list[TranslatedPageMetadata] = []
     cached_pages = 0
     translated_pages = 0
-    for page in source_pages:
+    for index, page in enumerate(source_pages):
         if skip_translation:
             # The translation table is neither read nor written for skipped pages.
             logger.info("Translation skipped page: %s", page.page)
             pages.append(_build_translated_page(page, {}, {}))
+            if step_progress is not None:
+                step_progress.complete_page(page.page)
             continue
         translated_page, was_cached = _translate_run_page(
             page,
@@ -751,13 +842,31 @@ def _translate_run_pages(
             progress=len(pages) + 1,
             total_pages=len(source_pages),
             glossary=glossary,
+            prepared=prepare_page(
+                page,
+                _adjacent_page(source_pages, index, -1),
+                _adjacent_page(source_pages, index, 1),
+            ),
         )
         pages.append(translated_page)
         if was_cached:
             cached_pages += 1
         else:
             translated_pages += 1
+        if step_progress is not None:
+            step_progress.complete_page(page.page, cached=was_cached)
     return pages, cached_pages, translated_pages
+
+
+def _adjacent_page(
+    pages: Sequence[PageMetadata], index: int, step: int
+) -> PageMetadata | None:
+    """Return the page before or after another, if this run holds it."""
+    position = index + step
+    if not 0 <= position < len(pages):
+        return None
+    page = pages[position]
+    return page if page.page == pages[index].page + step else None
 
 
 def _translate_run_page(
@@ -772,8 +881,10 @@ def _translate_run_page(
     progress: int,
     total_pages: int,
     glossary: Sequence[GlossaryTerm] = (),
+    prepared: PreparedPage | None = None,
 ) -> tuple[TranslatedPageMetadata, bool]:
     page_started_at = perf_counter()
+    prepared = prepared or prepare_page(page)
     page_terms = select_page_terms(glossary, (span.text for span in page.text))
     logger.info(
         "Translation page started page: %s spans: %s glossary_terms: %s",
@@ -789,8 +900,10 @@ def _translate_run_page(
         provider_sha256=provider.cache_identity,
         llm_model=provider.model,
         prompt_version=guarded_prompt_version(
-            glossary_prompt_version(TRANSLATION_PROMPT_VERSION, page_terms),
-            bool(instruction_span_ids(span.text for span in page.text)),
+            glossary_prompt_version(
+                document_prompt_version(TRANSLATION_PROMPT_VERSION, prepared), page_terms
+            ),
+            bool(instruction_span_ids(span.text for span in prepared.page.text)),
         ),
     )
     cached_translation = None if no_cache else get_completed_translation(key)
@@ -806,7 +919,7 @@ def _translate_run_page(
             return cached_page, True
 
     translated_page = _translate_and_save_page(
-        key, page, source_language, target_language, provider, page_terms
+        key, page, source_language, target_language, provider, page_terms, prepared
     )
     logger.info(
         "Translation page completed page: %s elapsed_seconds: %.3f progress: %s/%s",
@@ -825,11 +938,12 @@ def _translate_and_save_page(
     target_language: str,
     provider: TranslationProvider,
     glossary_terms: Sequence[GlossaryTerm] = (),
+    prepared: PreparedPage | None = None,
 ) -> TranslatedPageMetadata:
     begin_translation(key)
     try:
         translated_page = _translate_page(
-            page, source_language, target_language, provider, glossary_terms
+            page, source_language, target_language, provider, glossary_terms, prepared
         )
         save_translation(key, translated_page)
     except Exception as error:

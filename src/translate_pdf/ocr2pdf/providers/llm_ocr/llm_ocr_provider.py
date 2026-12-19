@@ -8,6 +8,7 @@ import pymupdf
 from litellm import ModelResponse
 from litellm.exceptions import APIError
 
+from ....shared.document.model.document_type import DocumentType
 from ....shared.image.utils.llm_image import (
     llm_image_part,
     render_llm_page_image,
@@ -24,14 +25,16 @@ from ...model.constant import (
     LLM_OCR_REREAD_PROMPT,
     LLM_OCR_SYSTEM_PROMPT,
     LLM_OCR_USER_PROMPT,
+    UNREAD_TEXT_MINIMUM_AGREEMENT,
 )
 from ...model.llm_ocr_config import LlmOcrConfig
 from ...model.llm_ocr_response_error import LlmOcrResponseError
-from ...model.metadata import BoundingBox, TextMetadata
+from ...model.metadata import BoundingBox, TextMetadata, TextSpan
 from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
 from ...model.suspicious_read_reason import SuspiciousReadReason
-from ...utils.detected_boxes import snap_to_detected_lines
+from ...utils.detected_boxes import drop_misplaced_repeats, snap_to_detected_lines
+from ...utils.document_page import has_own_text
 from ...utils.llm_ocr_response import (
     build_llm_ocr_region_response_format,
     build_llm_ocr_response_format,
@@ -45,7 +48,10 @@ from ...utils.suspicious_reads import (
     find_read_issue,
     is_expected_script_reading,
 )
+from ...utils.text_similarity import repeated_share
+from ...utils.unread_text import find_unread_regions, insert_in_reading_order
 from ..ocr_provider import OcrProvider
+from ..pymupdf4llm.py_mu_pdf4llm_provider import PyMuPDF4LLMProvider
 from ..rapidocr.rapidocr_provider import RapidOCRProvider
 
 logger = logging.getLogger(__name__)
@@ -131,6 +137,9 @@ class LlmOcrProvider(OcrProvider):
         ocr_config: OCRConfig,
     ) -> OcrResult:
         with pdf_runtime():
+            if ocr_config.document_type is DocumentType.DOCUMENT and has_own_text(page):
+                # The page states its text exactly, so no model has to read it.
+                return PyMuPDF4LLMProvider().extract_page(page, ocr_config)
             rect = page.rect
         page_bounds = BoundingBox(
             x=float(rect.x0),
@@ -195,17 +204,19 @@ class LlmOcrProvider(OcrProvider):
                 ocr_attempted=fallback.ocr_attempted,
                 native_fallback=fallback.native_fallback,
             )
+        metadata = merge_band_spans(page_bounds, bands, band_spans)
+        lines = self._measure_lines(page, page_number, ocr_config)
+        if lines:
+            metadata = snap_to_detected_lines(
+                drop_misplaced_repeats(metadata, lines), lines
+            )
         metadata = self._reread_suspicious_regions(
-            page,
-            page_number,
-            ocr_config,
-            self._measure_boxes(
-                page,
-                page_number,
-                ocr_config,
-                merge_band_spans(page_bounds, bands, band_spans),
-            ),
+            page, page_number, ocr_config, metadata
         )
+        if lines:
+            metadata = self._read_missed_regions(
+                page, page_number, ocr_config, metadata, lines
+            )
         return OcrResult(
             page_number=page_number,
             text=_build_page_text(metadata),
@@ -214,18 +225,13 @@ class LlmOcrProvider(OcrProvider):
         )
 
     @staticmethod
-    def _measure_boxes(
-        page: pymupdf.Page,
-        page_number: int,
-        ocr_config: OCRConfig,
-        metadata: list[TextMetadata],
-    ) -> list[TextMetadata]:
-        """Keep the model's text and take positions from a text detector."""
-        if not metadata:
-            return metadata
+    def _measure_lines(
+        page: pymupdf.Page, page_number: int, ocr_config: OCRConfig
+    ) -> list[TextSpan]:
+        """Return the lines a text detector finds, or none when it fails."""
         try:
             with pdf_runtime():
-                lines = RapidOCRProvider().detect_lines(page, ocr_config)
+                return RapidOCRProvider().detect_lines(page, ocr_config)
         except (
             AssertionError,
             ImportError,
@@ -242,8 +248,7 @@ class LlmOcrProvider(OcrProvider):
                 page_number,
                 type(error).__name__,
             )
-            return metadata
-        return snap_to_detected_lines(metadata, lines)
+            return []
 
     def _reread_suspicious_regions(
         self,
@@ -304,6 +309,44 @@ class LlmOcrProvider(OcrProvider):
                 index,
                 reason.value,
                 accepted,
+            )
+        return result
+
+    def _read_missed_regions(
+        self,
+        page: pymupdf.Page,
+        page_number: int,
+        ocr_config: OCRConfig,
+        metadata: list[TextMetadata],
+        lines: list[TextSpan],
+    ) -> list[TextMetadata]:
+        """Add text that only the detector found, when the model reads it there too."""
+        ocr_code = ocr_config.ocr_language.ocr_code
+        missed = find_unread_regions(metadata, lines, ocr_code)
+        result = metadata
+        for region in missed[:LLM_OCR_REREAD_MAX_REGIONS]:
+            try:
+                text = self._read_region(page, region.bounding_box, ocr_code)
+            except (
+                APIError,
+                LlmOcrResponseError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+                pymupdf.mupdf.FzErrorBase,
+            ) as error:
+                logger.warning(
+                    "LLM OCR missed text not read page: %s error_type: %s",
+                    page_number,
+                    type(error).__name__,
+                )
+                continue
+            accepted = repeated_share(region.text, text) >= UNREAD_TEXT_MINIMUM_AGREEMENT
+            if accepted:
+                result = insert_in_reading_order(result, replace(region, text=text))
+            logger.info(
+                "LLM OCR missed text read page: %s accepted: %s", page_number, accepted
             )
         return result
 

@@ -217,3 +217,42 @@ def test_detect_lines_returns_the_measured_lines_without_grouping(
         (60, 20, 80, 120),
         (80, 20, 100, 120),
     ]
+
+
+class PrintingRapidOCR(FakeRapidOCR):
+    """An engine that, like real OCR, prints what it read over the page it gets."""
+
+    def __init__(self, detections: Sequence[Detection]) -> None:
+        super().__init__(detections)
+        self.pages: list[pymupdf.Page] = []
+
+    def exec_ocr_full(
+        self, page: pymupdf.Page, full_ocr: FullOCR, **kwargs: object
+    ) -> None:
+        self.pages.append(page)
+        page.insert_text((10, 100), "printed by ocr", fontsize=10)
+        super().exec_ocr_full(page, full_ocr, **kwargs)
+
+
+def test_detect_lines_runs_on_a_copy_and_leaves_the_page_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = PrintingRapidOCR(COLUMNS)
+    monkeypatch.setattr(rapid_module, "import_module", lambda _: engine)
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=PAGE_SIZE, height=PAGE_SIZE)
+        page.insert_text((10, 50), "original text", fontsize=10)
+        before = page.get_text()
+
+        lines = RapidOCRProvider().detect_lines(
+            page, OCRConfig(ocr_language=Language.JAPANESE)
+        )
+
+        assert page.get_text() == before
+        assert "printed by ocr" not in page.get_text()
+        assert len(document) == 1
+
+    assert len(engine.pages) == 1
+    assert engine.pages[0] is not page
+    assert [line["text"] for line in lines] == ["left", "right"]

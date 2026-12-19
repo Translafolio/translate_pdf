@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,8 @@ from translate_pdf.ocr2pdf.model.metadata import Ocr2PdfMetadata
 from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
+from translate_pdf.shared.progress.model.run_event import RunEvent, RunEventKind
+from translate_pdf.shared.progress.utils.run_progress import use_event_listener
 from translate_pdf.text2pdf import text2pdf
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
@@ -241,3 +244,37 @@ def test_existing_text2pdf_error_is_raised_without_wrapping(
         text2pdf.run_text2pdf_step(1, Text2PdfConfig())
 
     assert raised.value is existing_error
+
+
+def test_each_rendered_page_is_stored_before_it_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _patch_success(monkeypatch, tmp_path)
+    plan: dict[str, object] = {"font_size": 12}
+    events: list[RunEvent] = []
+    plans_stored: list[int] = []
+
+    def render(
+        *args: object,
+        on_page_plan: Callable[[int, dict[str, object]], None],
+        **kwargs: object,
+    ) -> RenderedPdf:
+        on_page_plan(4, plan)
+        return RenderedPdf(b"pdf", 1)
+
+    def listen(event: RunEvent) -> None:
+        events.append(event)
+        plans_stored.append(len(calls["plans"]))
+
+    monkeypatch.setattr(text2pdf, "render_translated_pdf", render)
+
+    with use_event_listener(listen):
+        text2pdf.run_text2pdf_step(2, Text2PdfConfig())
+
+    assert calls["plans"] == [(2, 4, plan)]
+    assert [(event.kind, event.page) for event in events] == [
+        (RunEventKind.STEP_STARTED, None),
+        (RunEventKind.PAGE_COMPLETED, 4),
+        (RunEventKind.STEP_COMPLETED, None),
+    ]
+    assert plans_stored == [0, 1, 1]

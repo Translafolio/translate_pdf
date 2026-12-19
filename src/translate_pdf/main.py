@@ -13,6 +13,7 @@ from dotenv import dotenv_values
 from translate_pdf.ocr2pdf.model.llm_ocr_config import LlmOcrConfig
 from translate_pdf.sdk.v1 import (
     DatabaseConfig,
+    DocumentType,
     Language,
     LlmModel,
     OCRConfig,
@@ -59,6 +60,8 @@ logger = logging.getLogger("translate_pdf.main")
 DOCUMENTS: list[str] = [
     "DOCUMENT_NAME"
 ]
+# What the documents hold: MANGA for comics, DOCUMENT for papers, reports and books.
+DOCUMENT_TYPE = DocumentType.MANGA
 # Series of the documents, such as "One Piece", which selects its glossary.
 # None guesses it from each PDF's title or file name; a weak guess uses no glossary.
 SERIES: str | None = None
@@ -71,7 +74,6 @@ OUTPUT_DIRECTORY = Path("data/assets/output")
 ## Language Config
 SOURCE_LANGUAGE = Language.JAPANESE
 TARGET_LANGUAGE = Language.ENGLISH
-
 
 # Reuse each stage independently using its own source and processing settings.
 NO_CACHE = False
@@ -180,10 +182,10 @@ def _run_application(
         if _translate_document(database_config, sdk_config, name) != 0
     ]
     logger.info(
-        "Run finished translated: %s failed: %s",
-        len(DOCUMENTS) - len(failed),
-        failed,
+        "Run finished translated: %s",
+        len(DOCUMENTS) - len(failed)
     )
+    logger.info("There was %s fails", len(failed))
     return 1 if failed else 0
 
 
@@ -283,6 +285,7 @@ def _build_sdk_config(api_key: str | None) -> SdkConfig:
             ocr_dpi=OCR_DPI,
             max_workers=OCR_MAX_WORKERS,
             llm_ocr=LlmOcrConfig(model=OCR_MODEL, api_key=api_key),
+            document_type=DOCUMENT_TYPE,
         ),
         text2pdf=Text2PdfConfig(
             preserve_style=PRESERVE_STYLE,
@@ -310,6 +313,7 @@ def _summarize_sdk_config(
     return {
         "document": {
             "name": document_name,
+            "type": config.ocr.document_type.value,
             "sourceLanguage": config.source_language,
             "targetLanguage": config.target_language,
             "series": config.series,

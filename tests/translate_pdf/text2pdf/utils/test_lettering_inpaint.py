@@ -254,3 +254,219 @@ def test_surroundings_that_are_not_one_gradient_are_not_refilled() -> None:
         crop, _areas((15, 15, 25, 25), (5, 5, 35, 35))
     )
     assert np.array_equal(crop, before)
+
+
+def _noise(size: int = 60, seed: int = 5) -> np.ndarray:
+    values = np.random.default_rng(seed).integers(0, 256, (size, size, 1))
+    return np.repeat(values.astype(np.uint8), 3, axis=2)
+
+
+def test_light_patterns_on_colored_paper_are_not_lettering() -> None:
+    image = np.full((60, 60, 3), (255, 200, 200), dtype=np.uint8)
+    image[28:32, 24:36] = 255
+    image[28:32, 38:42] = 0
+    areas = _areas((20, 20, 40, 40), (15, 15, 45, 45), 60)
+
+    handled, window = lettering_inpaint._erase_region(image, areas)
+
+    assert (handled, window) == (True, areas.window)
+    # The dark glyph is erased to the paper tone; the lighter stripe stays.
+    assert tuple(image[30, 40]) == (255, 200, 200)
+    assert tuple(image[30, 30]) == (255, 255, 255)
+
+
+def test_only_light_patterns_on_colored_paper_leave_nothing_to_erase() -> None:
+    image = np.full((60, 60, 3), (255, 200, 200), dtype=np.uint8)
+    image[28:32, 24:36] = 255
+    before = image.copy()
+
+    result = lettering_inpaint._erase_region(
+        image, _areas((20, 20, 40, 40), (15, 15, 45, 45), 60)
+    )
+
+    assert result == (True, None)
+    assert np.array_equal(image, before)
+
+
+def test_lettering_beside_other_ink_is_reconstructed_by_inpainting() -> None:
+    image = np.full((80, 80, 3), 200, dtype=np.uint8)
+    # A thick line leaving the reach is artwork, so the surroundings are not flat.
+    image[:, 25:31] = 0
+    image[36:44, 36:44] = 0
+    areas = _areas((30, 30, 50, 50), (25, 25, 55, 55), 80)
+
+    assert lettering_inpaint._erase_region(image, areas) == (True, areas.window)
+
+    assert image[40, 40].min() > 100
+    assert image[40, 27].max() == 0
+
+
+def test_gradient_fill_needs_a_ring_of_surroundings_to_fit() -> None:
+    crop = _noise()
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((15, 15, 45, 45), (15, 15, 45, 45))
+    )
+    assert np.array_equal(crop, before)
+
+
+def test_gradient_fill_is_not_used_on_colored_surroundings() -> None:
+    crop = np.random.default_rng(2).integers(0, 256, (60, 60, 3)).astype(np.uint8)
+    crop[:, :, 1] //= 4
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((20, 20, 40, 40), (10, 10, 50, 50))
+    )
+
+
+def test_gradient_fill_is_not_used_when_the_grain_is_too_coarse() -> None:
+    crop = _noise()
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((20, 20, 40, 40), (10, 10, 50, 50))
+    )
+
+
+def _gradient_crop(size: int = 100) -> np.ndarray:
+    grain = np.random.default_rng(7).integers(-16, 17, size=(size, size, 1))
+    ramp = np.linspace(80, 200, size).reshape(1, size, 1)
+    return np.repeat(np.clip(ramp + grain, 0, 255).astype(np.uint8), 3, axis=2)
+
+
+def test_gradient_fill_is_refused_when_the_box_does_not_continue_the_surroundings() -> None:
+    crop = _gradient_crop()
+    # Dark artwork fills the box where the gradient is light.
+    crop[30:70, 30:70] = np.random.default_rng(1).integers(0, 60, (40, 40, 1))
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((30, 30, 70, 70), (20, 20, 80, 80), 100)
+    )
+    assert np.array_equal(crop, before)
+
+
+def test_gradient_fill_is_refused_when_it_would_not_match_the_tone_outside_the_box() -> None:
+    crop = _gradient_crop()
+    # Past the reach, the page is a flat tone the fitted surface does not reach.
+    outside = np.ones((100, 100), dtype=bool)
+    outside[18:78, 18:78] = False
+    crop[outside] = 255
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((30, 30, 70, 70), (18, 18, 78, 78), 100)
+    )
+    assert np.array_equal(crop, before)
+
+
+def test_the_gradient_is_continued_when_the_tone_outside_matches() -> None:
+    crop = _gradient_crop()
+    crop[40:60, 40:60] = 0
+
+    assert lettering_inpaint._fill_dotted_gradient(
+        crop, _areas((35, 35, 65, 65), (20, 20, 80, 80), 100)
+    )
+    assert crop[50, 50].min() > 60
+
+
+def test_continues_around_compares_each_side_of_the_box() -> None:
+    crop = np.full((60, 60, 3), 100, dtype=np.uint8)
+    surface = np.full((60, 60, 3), 100.0)
+    box = pymupdf.IRect(20, 20, 40, 40)
+
+    assert lettering_inpaint._continues_around(crop, surface, box, 3.0)
+    assert not lettering_inpaint._continues_around(crop, surface + 50, box, 3.0)
+    # A box at the image edge has no side beyond it to compare.
+    assert lettering_inpaint._continues_around(
+        crop, surface, pymupdf.IRect(0, 0, 60, 60), 3.0
+    )
+
+
+def _outlined_scene(background: int) -> np.ndarray:
+    crop = np.full((80, 80, 3), background, dtype=np.uint8)
+    crop[26:54, 24:56] = 255
+    crop[32:48, 30:34] = 0
+    crop[32:48, 40:44] = 0
+    return crop
+
+
+def test_dark_strokes_with_a_light_outline_on_dark_artwork_take_the_outline_too() -> None:
+    crop = _outlined_scene(100)
+    areas = _areas((20, 22, 60, 58), (14, 16, 66, 64), 80)
+
+    assert lettering_inpaint._fill_outlined_strokes(crop, areas)
+
+    # On dark surroundings, the old outline would show the shape of the letters.
+    assert crop[40, 32].max() < 150
+    assert crop[40, 28].max() < 150
+
+
+def test_dark_strokes_with_a_light_outline_on_light_artwork_keep_the_paper() -> None:
+    crop = _outlined_scene(235)
+    areas = _areas((20, 22, 60, 58), (14, 16, 66, 64), 80)
+
+    assert lettering_inpaint._fill_outlined_strokes(crop, areas)
+
+    assert crop[40, 32].min() > 200
+
+
+def test_outlined_strokes_need_strokes_that_are_not_blocks_of_ink() -> None:
+    blank = np.full((60, 60, 3), 255, dtype=np.uint8)
+    solid = np.full((60, 60, 3), 255, dtype=np.uint8)
+    solid[8:52, 8:52] = 0
+    areas = _areas((10, 10, 50, 50), (5, 5, 55, 55), 60)
+
+    assert not lettering_inpaint._fill_outlined_strokes(blank, areas)
+    assert not lettering_inpaint._fill_outlined_strokes(solid, areas)
+
+
+def test_strokes_without_light_paper_around_them_have_no_outline() -> None:
+    crop = np.full((60, 60, 3), 190, dtype=np.uint8)
+    crop[25:35, 28:32] = 0
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_outlined_strokes(
+        crop, _areas((10, 10, 50, 50), (5, 5, 55, 55), 60)
+    )
+    assert np.array_equal(crop, before)
+
+
+def test_holes_inside_white_letters_on_black_are_not_dark_strokes() -> None:
+    crop = np.zeros((60, 60, 3), dtype=np.uint8)
+    cv2.circle(crop, (30, 30), 12, (255, 255, 255), -1)
+    cv2.circle(crop, (30, 30), 6, (0, 0, 0), -1)
+    before = crop.copy()
+
+    assert not lettering_inpaint._fill_outlined_strokes(
+        crop, _areas((10, 10, 50, 50), (5, 5, 55, 55), 60)
+    )
+    assert np.array_equal(crop, before)
+
+
+def test_light_lettering_is_told_by_the_light_area_around_the_dark_shapes() -> None:
+    tones = np.zeros((40, 40))
+    tones[10:30, 10:30] = 255
+    region = pymupdf.IRect(0, 0, 40, 40)
+
+    # 400 light pixels against a dark shape of 100: the shape is only a hole.
+    assert lettering_inpaint._is_light_lettering(tones, region, 100)
+    assert not lettering_inpaint._is_light_lettering(tones, region, 300)
+    # Mostly light surroundings are never light lettering.
+    assert not lettering_inpaint._is_light_lettering(np.full((40, 40), 255.0), region, 1)
+
+
+def test_an_outline_share_without_a_ring_around_the_stroke_counts_as_whole() -> None:
+    labels = np.zeros((20, 20), dtype=np.int32)
+    labels[8:12, 8:12] = 1
+    stats = np.array([[0, 0, 20, 20, 384], [8, 8, 4, 4, 16]], dtype=np.int32)
+    light = np.zeros((20, 20), dtype=np.bool_)
+    others = np.ones((20, 20), dtype=np.bool_)
+
+    assert lettering_inpaint._outline_share(labels, light, 1, stats, others, 3.0) == 1.0
+    assert (
+        lettering_inpaint._outline_share(
+            labels, light, 1, stats, np.zeros((20, 20), dtype=np.bool_), 3.0
+        )
+        == 0.0
+    )

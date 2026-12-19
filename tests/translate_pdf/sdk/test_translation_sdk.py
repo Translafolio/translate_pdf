@@ -16,11 +16,20 @@ from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
+from translate_pdf.shared.database.utils.cache_scope import scope_digest
+from translate_pdf.shared.database.utils.connection_scope import (
+    current_connection_provider,
+)
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.progress.model.run_event import (
+    RunEvent,
+    RunEventKind,
+    RunStep,
+)
 from translate_pdf.shared.series.model.series import Series
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
@@ -85,6 +94,123 @@ def test_translate_cache_hit_returns_cached_result(
     assert result.content == pdf_content
     assert result.page_count == 3
     assert result.cache_hit
+
+
+def test_translate_cache_hit_reports_the_pages_of_the_cached_pdf(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    events: list[RunEvent] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: RenderedPdf(pdf_content, 3))
+
+    _sdk().translate(pdf_content, on_event=events.append)
+
+    assert events == [
+        RunEvent(
+            RunEventKind.CACHE_HIT, completed_pages=3, cached_pages=3, total_pages=3
+        )
+    ]
+
+
+def test_translate_adds_the_cache_scope_to_the_cache_key_only_when_set(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    settings: list[dict[str, object]] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(
+        sdk_module,
+        "hash_final_pdf_cache_settings",
+        lambda value: settings.append(dict(value)) or "key",
+    )
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: RenderedPdf(pdf_content, 1))
+
+    _sdk(SdkConfig(cache_scope="user-1")).translate(pdf_content)
+    _sdk().translate(pdf_content)
+
+    assert settings == [{"cache_scope": "user-1"}, {}]
+
+
+def test_translate_keeps_the_cache_scope_active_only_while_steps_run(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    digest = b"digest"
+    seen: dict[str, bytes] = {}
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    _patch_render(monkeypatch, pdf_content)
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: None)
+    client = _sdk(SdkConfig(cache_scope="user-1"))
+
+    def run_ocr(*args: object) -> Ocr2PdfMetadata:
+        seen["ocr"] = scope_digest(digest)
+        return _ocr()
+
+    def run_translation(*args: object) -> TranslationMetadata:
+        seen["translation"] = scope_digest(digest)
+        return _translation()
+
+    monkeypatch.setattr(client, "_run_ocr", run_ocr)
+    monkeypatch.setattr(client, "_run_translation", run_translation)
+
+    client.translate(pdf_content)
+
+    assert seen["ocr"] == seen["translation"]
+    assert seen["ocr"] != digest
+    assert scope_digest(digest) == digest
+
+
+def test_translate_reports_selected_pages_by_their_source_number(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    events: list[RunEvent] = []
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(sdk_module, "hash_final_pdf_cache_settings", lambda _: "key")
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda _: None)
+    monkeypatch.setattr(sdk_module, "save_cached_pdf", lambda *args: None)
+    monkeypatch.setattr(sdk_module, "select_pdf_pages", lambda path, *args: path)
+    client = _sdk(SdkConfig(pages=(16, 4)))
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    def run_ocr(*args: object) -> Ocr2PdfMetadata:
+        sdk_module.report_event(RunEvent(RunEventKind.PAGE_COMPLETED, page=1))
+        sdk_module.report_event(RunEvent(RunEventKind.PAGE_COMPLETED, page=2))
+        return _ocr()
+
+    def render(*args: object, **kwargs: object) -> None:
+        callback = cast(Callable[[RenderedPdf], None], kwargs["on_rendered_pdf"])
+        callback(RenderedPdf(pdf_content, 2))
+
+    monkeypatch.setattr(client, "_run_ocr", run_ocr)
+    monkeypatch.setattr(sdk_module, "run_text2pdf_step", render)
+
+    client.translate(pdf_content, on_event=events.append)
+
+    assert [event.page for event in events if event.page is not None] == [4, 16]
+
+
+def test_with_source_pages_maps_pages_and_passes_other_events_through() -> None:
+    events: list[RunEvent] = []
+    listener = sdk_module._with_source_pages(events.append, (16, 4, 16))
+    assert listener is not None
+
+    listener(RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=1, completed_pages=1))
+    listener(RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=2, completed_pages=2))
+    listener(RunEvent(RunEventKind.STEP_COMPLETED, step=RunStep.OCR, total_pages=2))
+
+    assert events == [
+        RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=4, completed_pages=1),
+        RunEvent(RunEventKind.PAGE_COMPLETED, step=RunStep.OCR, page=16, completed_pages=2),
+        RunEvent(RunEventKind.STEP_COMPLETED, step=RunStep.OCR, total_pages=2),
+    ]
+
+
+def test_with_source_pages_keeps_the_listener_without_pages_or_a_listener() -> None:
+    def listener(event: RunEvent) -> None:
+        del event
+
+    assert sdk_module._with_source_pages(listener, None) is listener
+    assert sdk_module._with_source_pages(None, (4, 16)) is None
+    assert sdk_module._with_source_pages(None, None) is None
 
 
 def test_translate_generates_and_persists_pdf(
@@ -279,6 +405,62 @@ def test_translate_identifies_the_series_from_title_logos(
     assert assigned == [(2, match)]
 
 
+def test_translate_does_not_guess_the_series_when_told_not_to(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    settings: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: pytest.fail("guessed")
+    )
+    monkeypatch.setattr(
+        sdk_module, "match_series_from_page_text", lambda texts: pytest.fail("guessed")
+    )
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: pytest.fail("assigned")
+    )
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    _patch_render(monkeypatch, pdf_content)
+    monkeypatch.setattr(
+        sdk_module,
+        "hash_final_pdf_cache_settings",
+        lambda value: settings.append(value) or "key",
+    )
+    client = _sdk(SdkConfig(no_cache=True, guess_series=False))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr_with_logo("ONE PIECE"))
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    client.translate(pdf_content)
+
+    # A key of its own, so it never returns a PDF made with a guessed glossary.
+    assert settings == [{"guess_series": False}]
+
+
+def test_translate_uses_a_named_series_without_guessing(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
+    titles: list[object] = []
+    assigned: list[tuple[int, SeriesMatch]] = []
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: titles.append(args[1]) or match
+    )
+    monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: ())
+    monkeypatch.setattr(sdk_module, "load_glossary_source_terms", lambda *args: ())
+    monkeypatch.setattr(sdk_module, "build_final_pdf_cache_settings", lambda *args: {})
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: assigned.append(args)
+    )
+    _patch_render(monkeypatch, pdf_content)
+    client = _sdk(SdkConfig(no_cache=True, series="One Piece", guess_series=False))
+    monkeypatch.setattr(client, "_run_ocr", lambda *args: _ocr())
+    monkeypatch.setattr(client, "_run_translation", lambda *args: _translation())
+
+    client.translate(pdf_content)
+
+    assert titles == ["One Piece"]
+    assert assigned == [(2, match)]
+
+
 def test_glossaries_are_skipped_without_translation(monkeypatch: pytest.MonkeyPatch) -> None:
     match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
     monkeypatch.setattr(sdk_module, "load_glossary_terms", lambda *args: pytest.fail("loaded"))
@@ -343,3 +525,29 @@ def test_translate_selects_the_configured_pages(
     assert client.translate(pdf_content).content == pdf_content
     assert selected == [(1,)]
     assert cache_pages == [(1,)]
+
+
+def test_load_pdf_returns_stored_bytes_or_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = {"key": RenderedPdf(b"pdf", 1)}
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", stored.get)
+    client = _sdk()
+
+    assert client.load_pdf("key") == b"pdf"
+    assert client.load_pdf("missing") is None
+
+
+def test_delete_cache_scope_deletes_with_the_sdk_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        sdk_module,
+        "delete_cached_results",
+        lambda scope: deleted.append((scope, current_connection_provider())),
+    )
+    client = _sdk()
+
+    client.delete_cache_scope("user-1")
+
+    assert deleted == [("user-1", client._connection_provider)]
+    assert current_connection_provider() is None

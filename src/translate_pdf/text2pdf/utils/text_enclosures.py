@@ -12,7 +12,9 @@ from ..model.constant import (
     ENCLOSURE_EDGE_INSET,
     ENCLOSURE_HEIGHT_FRACTIONS,
     ENCLOSURE_MAX_PIXELS,
+    ENCLOSURE_MINIMUM_COVERAGE,
     ENCLOSURE_PIXELS_PER_POINT,
+    ENCLOSURE_SOURCE_HEIGHT_FRACTIONS,
 )
 from ..model.layout_placement import LayoutPlacement
 
@@ -58,8 +60,12 @@ def enclosed_text_boxes(
         found = _interior(crop, local, placement.background_color)
         if found is None:
             continue
-        bounds, clear = found
-        bounds = bounds + offset
+        inner, clear = found
+        source = pymupdf.IRect(local[0])
+        for region in local[1:]:
+            source |= region
+        source = source - (inner.x0, inner.y0, inner.x0, inner.y0)
+        bounds = inner + offset
         if any(
             bounds.intersects(region)
             for other, regions in enumerate(sources)
@@ -74,7 +80,10 @@ def enclosed_text_boxes(
                 r.width / scale,
                 r.height / scale,
             )
-            for r in _centered_rectangles(clear, scale, placement.rotation)
+            for r in (
+                *_centered_rectangles(clear, scale, placement.rotation),
+                *_source_rectangles(clear, source, scale, placement.rotation),
+            )
         ]
     return result
 
@@ -152,13 +161,14 @@ def _interior(
     contours, _ = cv2.findContours(clear, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     outline = cv2.drawContours(np.zeros_like(clear), contours, -1, 1, cv2.FILLED)
     for r in regions:
-        if not bounds.contains(r):
-            return None
-        ys, xs = slice(r.y0 - y, r.y1 - y), slice(r.x0 - x, r.x1 - x)
-        if not outline[ys, xs].all():
+        inside = r & bounds
+        ys = slice(inside.y0 - y, inside.y1 - y)
+        xs = slice(inside.x0 - x, inside.x1 - x)
+        enclosed = outline[ys, xs]
+        if enclosed.sum() < r.get_area() * ENCLOSURE_MINIMUM_COVERAGE:
             return None
         # Only the source lettering scheduled for erasure becomes usable space.
-        clear[ys, xs] = 1
+        clear[ys, xs] |= enclosed
     return bounds, clear
 
 
@@ -166,8 +176,7 @@ def _centered_rectangles(
     clear: NDArray[np.uint8], scale: float, rotation: int
 ) -> list[pymupdf.IRect]:
     inset = ceil(ENCLOSURE_EDGE_INSET * scale)
-    kernel = np.ones((2 * inset + 1, 2 * inset + 1), np.uint8)
-    safe = cv2.erode(clear, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    safe = _without_edges(clear, inset)
     sideways = rotation in (90, 270)
     if sideways:
         safe = safe.T
@@ -192,3 +201,60 @@ def _centered_rectangles(
         if not any(previous.contains(rect) for previous in rects):
             rects.append(rect)
     return list(reversed(rects))
+
+
+def _source_rectangles(
+    clear: NDArray[np.uint8], source: pymupdf.IRect, scale: float, rotation: int
+) -> list[pymupdf.IRect]:
+    """Return rectangles around the source text, from tall to wide.
+
+    The middle of a bubble cut off by a panel border is not where its text was.
+    """
+    safe = _without_edges(clear, ceil(ENCLOSURE_EDGE_INSET * scale))
+    sideways = rotation in (90, 270)
+    if sideways:
+        safe = safe.T
+        source = _transposed(source)
+    strips = (
+        _strip_around(safe, source, fraction)
+        for fraction in ENCLOSURE_SOURCE_HEIGHT_FRACTIONS
+    )
+    return [
+        _transposed(strip) if sideways else strip for strip in strips if strip is not None
+    ]
+
+
+def _without_edges(clear: NDArray[np.uint8], inset: int) -> NDArray[np.uint8]:
+    kernel = np.ones((2 * inset + 1, 2 * inset + 1), np.uint8)
+    return np.asarray(
+        cv2.erode(clear, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0),
+        dtype=np.uint8,
+    )
+
+
+def _transposed(rect: pymupdf.IRect) -> pymupdf.IRect:
+    return pymupdf.IRect(rect.y0, rect.x0, rect.y1, rect.x1)
+
+
+def _strip_around(
+    safe: NDArray[np.uint8], source: pymupdf.IRect, fraction: float
+) -> pymupdf.IRect | None:
+    """Return the widest clear rectangle at the height of the source text's middle."""
+    height, width = safe.shape
+    column = (source.x0 + source.x1) // 2
+    half = source.height * fraction / 2
+    middle = (source.y0 + source.y1) / 2
+    top, bottom = max(0, floor(middle - half)), min(height, ceil(middle + half))
+    if top >= bottom or not 0 <= column < width:
+        return None
+    blocked = np.flatnonzero(~safe[top:bottom].all(axis=0))
+    if column in blocked:
+        return None
+    left = blocked[blocked < column]
+    right = blocked[blocked > column]
+    return pymupdf.IRect(
+        int(left[-1]) + 1 if left.size else 0,
+        top,
+        int(right[0]) if right.size else width,
+        bottom,
+    )

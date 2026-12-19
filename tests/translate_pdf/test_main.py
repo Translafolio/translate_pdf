@@ -235,6 +235,7 @@ def test_main_keeps_the_committed_default_settings() -> None:
     Change these values here only when the shipped defaults change on purpose.
     """
     assert application.DOCUMENTS == ["DOCUMENT_NAME"]
+    assert application.DOCUMENT_TYPE is application.DocumentType.MANGA
     assert application.SERIES is None
     assert application.PAGES is None
     assert application.INPUT_DIRECTORY == Path("data/assets/input")

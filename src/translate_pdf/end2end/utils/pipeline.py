@@ -94,6 +94,7 @@ def run_pipeline(
             config.translation,
             layout_config=config.ocr.llm_ocr,
             layout_cache_enabled=False,
+            document_type=config.ocr.document_type,
             on_rendered_pdf=persist,
             write_artifacts=False,
         )

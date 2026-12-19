@@ -17,3 +17,7 @@ class LayoutPlacement:
     bold: bool
     italic: bool
     rotation: int
+    # Line pitch as a multiple of the font size; None uses the font's own.
+    line_height: float | None = None
+    # Whether source line breaks are dropped so the text wraps to its box.
+    reflow: bool = False

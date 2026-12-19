@@ -18,12 +18,13 @@ from ..model.constant import (
 from ..model.pdf_validation_error import PdfValidationError
 
 
-def validate_pdf(input_path: Path) -> None:
-    """Validate original inputs before consulting caches or processing pages."""
+def validate_pdf(input_path: Path) -> int:
+    """Validate an original input completely and return its page count."""
     _validate_pdf_file(input_path)
     try:
         with pymupdf.open(input_path) as document:
             _validate_pdf_document(document)
+            return document.page_count
     except PdfValidationError:
         raise
     except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase):

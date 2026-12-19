@@ -53,7 +53,7 @@ def join_paragraphs(blocks: list[list[TextSpan]]) -> list[TextSpan]:
             or (block == previous_block and _fills_block(previous, block_rows[block]))
         ):
             paragraphs[-1] = _combine(
-                paragraphs[-1], row, _join_text(paragraphs[-1]["text"], row["text"])
+                paragraphs[-1], row, join_wrapped_text(paragraphs[-1]["text"], row["text"])
             )
         else:
             paragraphs.append(row)
@@ -135,7 +135,8 @@ def _overlaps_horizontally(first: TextSpan, second: TextSpan) -> bool:
     return first["bbox"][0] < second["bbox"][2] and second["bbox"][0] < first["bbox"][2]
 
 
-def _join_text(paragraph: str, row: str) -> str:
+def join_wrapped_text(paragraph: str, row: str) -> str:
+    """Join two printed lines of one paragraph, undoing a split word."""
     head, tail = paragraph.rstrip(), row.lstrip()
     if head.endswith("­"):
         return head[:-1] + tail

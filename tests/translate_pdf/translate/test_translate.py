@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ from translate_pdf.ocr2pdf.model.metadata import (
     PageMetadata,
     TextMetadata,
 )
+from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.shared.database.model.translation_page_source import (
     TranslationPageSource,
 )
@@ -21,7 +23,10 @@ from translate_pdf.shared.litellm.utils.token_usage import (
 from translate_pdf.shared.model.translation import TranslationSpan
 from translate_pdf.shared.prompt_guard.model.constant import INSTRUCTION_SPAN_PROMPT
 from translate_pdf.translate import translate as translate_module
-from translate_pdf.translate.model.constant import CONTEXT_SAFETY_TOKENS
+from translate_pdf.translate.model.constant import (
+    CONTEXT_SAFETY_TOKENS,
+    DOCUMENT_MARK_RETRY_PROMPT,
+)
 from translate_pdf.translate.model.metadata import (
     TranslatedPageMetadata,
     TranslationMetadata,
@@ -670,3 +675,143 @@ def test_run_translate_step_uses_factory_when_no_provider_is_passed(
 
     assert result.success
     assert created[0].model == "chosen/model"
+
+
+def _document_page() -> PageMetadata:
+    return PageMetadata(
+        3,
+        [
+            TextMetadata(
+                "Take x \u2208 S now",
+                "Serif",
+                "10px",
+                BoundingBox(1, 2, 10, 4),
+                TextRegionKind.PARAGRAPH,
+            )
+        ],
+    )
+
+
+def test_a_translation_that_loses_a_formula_is_asked_for_again_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _patch_batches(monkeypatch)
+    provider = FakeProvider([{0: "Toma x ahora"}, {0: "Toma x {v1} ahora"}])
+
+    with caplog.at_level(logging.WARNING):
+        result = translate_module._translate_page(
+            _document_page(), "en", "es", provider
+        )
+
+    assert result.text[0].translation.translation == "Toma x \u2208 S ahora"
+    assert result.text[0].translation.warning is None
+    assert provider.calls[0][1] == {0: "Take x {v1} now"}
+    assert provider.calls[1][1] == {0: "Take x {v1} now"}
+    assert "{v1}" in provider.calls[1][2]
+    assert "action: retry alone" in caplog.text
+
+
+def test_a_formula_lost_again_in_the_retry_keeps_the_source_text(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _patch_batches(monkeypatch)
+    provider = FakeProvider([{0: "Toma x ahora"}, {0: "Toma x tambien"}])
+
+    with caplog.at_level(logging.WARNING):
+        result = translate_module._translate_page(
+            _document_page(), "en", "es", provider
+        )
+
+    translated = result.text[0].translation
+    assert translated.translation == "Take x \u2208 S now"
+    assert translated.warning == (
+        "Translation lost a formula or link, so the source text was kept."
+    )
+    assert len(provider.calls) == 2
+    assert "action: keep the source" in caplog.text
+
+
+def test_a_retry_of_a_span_with_marks_names_them_and_a_plain_one_asks_for_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_batches(monkeypatch)
+    page = PageMetadata(
+        3,
+        [
+            TextMetadata(
+                "Take x \u2208 S now",
+                "Serif",
+                "10px",
+                BoundingBox(1, 2, 10, 4),
+                TextRegionKind.PARAGRAPH,
+            ),
+            TextMetadata(
+                "Plain words", "Serif", "10px", BoundingBox(1, 2, 10, 4),
+                TextRegionKind.PARAGRAPH,
+            ),
+        ],
+    )
+    provider = FakeProvider(
+        [{0: "Toma x ahora", 1: "{v1} Palabras"}, {1: "Palabras"}, {0: "Toma x {v1} ahora"}]
+    )
+
+    result = translate_module._translate_page(page, "en", "es", provider)
+
+    assert [span.translation.translation for span in result.text] == [
+        "Toma x \u2208 S ahora",
+        "Palabras",
+    ]
+    # The retries are asked newest first.
+    assert provider.calls[1][2].endswith(
+        DOCUMENT_MARK_RETRY_PROMPT.format(marks="none")
+    )
+    assert provider.calls[2][2].endswith(
+        DOCUMENT_MARK_RETRY_PROMPT.format(marks="{v1}")
+    )
+
+
+@pytest.mark.parametrize(
+    ("index", "step", "found"),
+    [(1, -1, 0), (1, 1, 2), (0, -1, None), (2, 1, None)],
+)
+def test_the_page_next_to_another_is_found_only_inside_the_run(
+    index: int, step: int, found: int | None
+) -> None:
+    pages = [_page("a", page_number=1), _page("b", page_number=2), _page("c", page_number=3)]
+
+    adjacent = translate_module._adjacent_page(pages, index, step)
+
+    assert adjacent is (None if found is None else pages[found])
+
+
+def test_a_page_missing_from_the_run_is_not_next_to_its_neighbours() -> None:
+    pages = [_page("a", page_number=1), _page("c", page_number=3)]
+
+    assert translate_module._adjacent_page(pages, 0, 1) is None
+    assert translate_module._adjacent_page(pages, 1, -1) is None
+
+
+@pytest.mark.parametrize("skip_translation", [False, True])
+def test_pages_are_translated_without_anyone_following_the_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip_translation: bool
+) -> None:
+    page = _page("one")
+    _patch_run(monkeypatch, tmp_path, page=page, source=_source())
+    _patch_batches(monkeypatch)
+
+    pages, cached_pages, translated_pages = translate_module._translate_run_pages(
+        [page],
+        {page.page: _source()},
+        12,
+        "en",
+        "es",
+        FakeProvider([{0: "uno"}]),
+        False,
+        skip_translation=skip_translation,
+    )
+
+    expected = "one" if skip_translation else "uno"
+    assert [span.translation.translation for span in pages[0].text] == [expected]
+    assert (cached_pages, translated_pages) == (0, 0 if skip_translation else 1)

@@ -64,6 +64,8 @@ class LiteLLMTranslationProvider(TranslationProvider):
                 },
             ],
             response_format=build_translation_response_format(set(spans)),
+            # Reasoning multiplies the output tokens of a plain translation.
+            disable_thinking=True,
         )
         if not response.choices:
             raise TranslationResponseError("empty model response")

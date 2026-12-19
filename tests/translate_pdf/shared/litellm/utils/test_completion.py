@@ -79,3 +79,33 @@ def test_complete_configures_provider_options_and_records_response(
 def test_count_tokens_delegates_to_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(completion.litellm, "token_counter", lambda **kwargs: 12.0)
     assert completion.count_tokens("model", "text") == 12
+
+
+def test_complete_passes_a_client_only_for_custom_connection_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeModelResponse:
+        usage = None
+
+    calls: list[dict[str, object]] = []
+
+    def respond(**kwargs: object) -> FakeModelResponse:
+        calls.append(kwargs)
+        return FakeModelResponse()
+
+    client = object()
+    monkeypatch.setattr(completion.litellm, "ModelResponse", FakeModelResponse)
+    monkeypatch.setattr(completion.litellm, "completion", respond)
+    monkeypatch.setattr(
+        completion,
+        "build_model_client",
+        lambda config: None if config.verify_tls else client,
+    )
+
+    completion.complete(LlmConfig("openai/model"), [], {"type": "json_object"})
+    completion.complete(
+        LlmConfig("openai/model", verify_tls=False), [], {"type": "json_object"}
+    )
+
+    assert "client" not in calls[0]
+    assert calls[1]["client"] is client
