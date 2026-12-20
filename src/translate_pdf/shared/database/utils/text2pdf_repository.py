@@ -6,11 +6,26 @@ from psycopg2.errors import UndefinedTable
 
 from ...config.database import open_connection
 from ..model.cached_pdf import CachedPdf
+from ..model.constant import CACHE_USE_INTERVAL
 from .cache_scope import current_cache_scope, scope_digest
 
 
 def get_cached_pdf(cache_key: str) -> CachedPdf | None:
     with open_connection() as connection, connection.cursor() as cursor:
+        # Record the use, at most once a day. Doing it first keeps the PDF from being
+        # deleted as unused while it is read.
+        cursor.execute(
+            """
+            UPDATE documents SET updated_at = CURRENT_TIMESTAMP
+            WHERE id = (
+                SELECT r.document_id
+                FROM text2pdf_cache c JOIN processing_runs r ON r.id = c.run_id
+                WHERE c.cache_key = %s
+            )
+              AND updated_at < CURRENT_TIMESTAMP - %s
+            """,
+            (bytes.fromhex(cache_key), CACHE_USE_INTERVAL),
+        )
         cursor.execute(
             """
             SELECT pdf_content, pdf_sha256, page_count
@@ -62,6 +77,14 @@ def get_cached_text2pdf_layout(cache_key: bytes) -> dict[str, object] | None:
     scoped_key = scope_digest(cache_key)
     try:
         with open_connection() as connection, connection.cursor() as cursor:
+            # Record the use, at most once a day.
+            cursor.execute(
+                """
+                UPDATE text2pdf_layout_cache SET updated_at = CURRENT_TIMESTAMP
+                WHERE cache_key = %s AND updated_at < CURRENT_TIMESTAMP - %s
+                """,
+                (scoped_key, CACHE_USE_INTERVAL),
+            )
             cursor.execute(
                 "SELECT response FROM text2pdf_layout_cache WHERE cache_key = %s",
                 (scoped_key,),
