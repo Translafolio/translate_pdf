@@ -58,7 +58,7 @@ logger = logging.getLogger("translate_pdf.main")
 
 # Input documents, translated one after another: INPUT_DIRECTORY / "<name>.pdf".
 DOCUMENTS: list[str] = [
-    "DOCUMENT_NAME"
+    "DRAWING"
 ]
 # What the documents hold: MANGA for comics, DOCUMENT for papers, reports and books.
 DOCUMENT_TYPE = DocumentType.MANGA
@@ -73,7 +73,7 @@ OUTPUT_DIRECTORY = Path("data/assets/output")
 
 ## Language Config
 SOURCE_LANGUAGE = Language.JAPANESE
-TARGET_LANGUAGE = Language.ENGLISH
+TARGET_LANGUAGE = Language.SPANISH
 
 # Reuse each stage independently using its own source and processing settings.
 NO_CACHE = False
@@ -84,16 +84,16 @@ SKIP_TRANSLATION = False
 
 # OCR. OCR_MODEL is the vision model used by OcrProviderType.LLM_OCR.
 OCR_PROVIDER = OcrProviderType.LLM_OCR
-OCR_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+OCR_MODEL = LlmModel.DEEPSEEK_FLASH
 OCR_DPI = OCRDpi.MEDIUM
 OCR_MAX_WORKERS = 8
 
 # Translation.
 TRANSLATION_PROVIDER = TranslationProviderType.LITELLM
-TRANSLATION_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+TRANSLATION_MODEL = LlmModel.DEEPSEEK_FLASH
 
 # Text2PDF rendering. LETTERING_MODEL decides the visual layout of translated text.
-LETTERING_MODEL = LlmModel.OPENAI_GPT_6_LUNA
+LETTERING_MODEL = LlmModel.DEEPSEEK_FLASH
 FONTS_DIRECTORY = Path("fonts")
 PRESERVE_STYLE = True
 

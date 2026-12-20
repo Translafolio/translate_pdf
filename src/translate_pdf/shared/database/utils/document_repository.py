@@ -124,6 +124,7 @@ def get_or_create_document(
     file_sha256: bytes,
     total_pages: int,
 ) -> Document:
+    """Return the document of a file, and record in updated_at that it was used."""
     with open_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """
@@ -134,7 +135,8 @@ def get_or_create_document(
             ON CONFLICT (file_sha256) DO UPDATE SET
                 file_name = EXCLUDED.file_name,
                 file_path = EXCLUDED.file_path,
-                total_pages = EXCLUDED.total_pages
+                total_pages = EXCLUDED.total_pages,
+                updated_at = CURRENT_TIMESTAMP
             RETURNING id, file_name, file_path, file_sha256, total_pages,
                       created_at, updated_at
             """,
