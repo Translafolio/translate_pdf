@@ -62,6 +62,24 @@ def _patch_connection(
     return cursor
 
 
+def test_get_cached_pdf_records_the_use_before_reading_the_pdf(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(monkeypatch, [(b"pdf", b"hash", 2), None])
+
+    cached = repository.get_cached_pdf("00ff")
+    missing = repository.get_cached_pdf("00ff")
+
+    assert cached is not None
+    assert (cached.content, cached.sha256, cached.page_count) == (b"pdf", b"hash", 2)
+    assert missing is None
+    touch, select = cursor.calls[:2]
+    assert touch[0].lstrip().startswith("UPDATE documents SET updated_at")
+    assert touch[1] == (b"\x00\xff", CACHE_USE_INTERVAL)
+    assert "SELECT pdf_content" in select[0]
+    assert select[1] == (b"\x00\xff",)
+
+
 def test_get_cached_layout_returns_dict_and_handles_missing_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
