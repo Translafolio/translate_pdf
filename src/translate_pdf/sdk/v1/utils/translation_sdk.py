@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -15,8 +16,10 @@ from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
     Psycopg2ConnectionPool,
 )
+from translate_pdf.shared.database.model.constant import CACHE_USE_INTERVAL
 from translate_pdf.shared.database.utils.cache_repository import (
     delete_cached_results,
+    delete_unused_results,
 )
 from translate_pdf.shared.database.utils.cache_scope import use_cache_scope
 from translate_pdf.shared.database.utils.connection_provider import (
@@ -288,6 +291,27 @@ class TranslationSDK:
         """
         with use_connection_provider(self._connection_provider):
             delete_cached_results(cache_scope)
+
+    def delete_unused_cache(self, unused_for: timedelta) -> int:
+        """Delete cached results that were not used for a while, of every cache scope.
+
+        Translating a PDF again and loading its stored result both count as use, which
+        is recorded once a day. A document is deleted with all pages, translations and
+        PDFs. Series and glossaries stay. Runs may be active meanwhile.
+
+        Args:
+            unused_for: How long a result must have been unused. More than a day.
+
+        Returns:
+            How many documents were deleted.
+
+        Raises:
+            ValueError: If ``unused_for`` is a day or less.
+        """
+        if unused_for <= CACHE_USE_INTERVAL:
+            raise ValueError("unused_for must be more than a day")
+        with use_connection_provider(self._connection_provider):
+            return delete_unused_results(unused_for)
 
     def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
         """Register a series, or add alternative titles to a registered one.

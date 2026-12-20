@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -16,6 +17,7 @@ from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
+from translate_pdf.shared.database.model.constant import CACHE_USE_INTERVAL
 from translate_pdf.shared.database.utils.cache_scope import scope_digest
 from translate_pdf.shared.database.utils.connection_scope import (
     current_connection_provider,
@@ -551,3 +553,41 @@ def test_delete_cache_scope_deletes_with_the_sdk_connection(
 
     assert deleted == [("user-1", client._connection_provider)]
     assert current_connection_provider() is None
+
+
+def test_delete_unused_cache_deletes_with_the_sdk_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted: list[tuple[timedelta, object]] = []
+
+    def delete_unused(unused_for: timedelta) -> int:
+        deleted.append((unused_for, current_connection_provider()))
+        return 4
+
+    monkeypatch.setattr(sdk_module, "delete_unused_results", delete_unused)
+    client = _sdk()
+
+    assert client.delete_unused_cache(timedelta(days=90)) == 4
+
+    assert deleted == [(timedelta(days=90), client._connection_provider)]
+    assert current_connection_provider() is None
+
+
+@pytest.mark.parametrize(
+    "unused_for", [timedelta(0), timedelta(hours=1), CACHE_USE_INTERVAL]
+)
+def test_delete_unused_cache_refuses_a_day_or_less(
+    monkeypatch: pytest.MonkeyPatch, unused_for: timedelta
+) -> None:
+    deleted: list[timedelta] = []
+
+    def delete_unused(age: timedelta) -> int:
+        deleted.append(age)
+        return 0
+
+    monkeypatch.setattr(sdk_module, "delete_unused_results", delete_unused)
+
+    with pytest.raises(ValueError, match="more than a day"):
+        _sdk().delete_unused_cache(unused_for)
+
+    assert deleted == []

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 from psycopg2.errors import UndefinedTable
 
+from translate_pdf.shared.database.model.constant import CACHE_USE_INTERVAL
 from translate_pdf.shared.database.utils import text2pdf_repository as repository
 from translate_pdf.shared.database.utils.cache_scope import (
     scope_digest,
@@ -61,6 +62,24 @@ def _patch_connection(
     return cursor
 
 
+def test_get_cached_pdf_records_the_use_before_reading_the_pdf(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(monkeypatch, [(b"pdf", b"hash", 2), None])
+
+    cached = repository.get_cached_pdf("00ff")
+    missing = repository.get_cached_pdf("00ff")
+
+    assert cached is not None
+    assert (cached.content, cached.sha256, cached.page_count) == (b"pdf", b"hash", 2)
+    assert missing is None
+    touch, select = cursor.calls[:2]
+    assert touch[0].lstrip().startswith("UPDATE documents SET updated_at")
+    assert touch[1] == (b"\x00\xff", CACHE_USE_INTERVAL)
+    assert "SELECT pdf_content" in select[0]
+    assert select[1] == (b"\x00\xff",)
+
+
 def test_get_cached_layout_returns_dict_and_handles_missing_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -68,7 +87,7 @@ def test_get_cached_layout_returns_dict_and_handles_missing_row(
 
     assert repository.get_cached_text2pdf_layout(b"key") == {"placements": []}
     assert repository.get_cached_text2pdf_layout(b"missing") is None
-    assert cursor.calls[0][1] == (b"key",)
+    assert cursor.calls[1][1] == (b"key",)
 
 
 @pytest.mark.parametrize("value", [None, [], {1: "bad"}])
@@ -150,7 +169,8 @@ def test_layout_cache_uses_the_scoped_key_for_every_query(
         repository.save_cached_text2pdf_layout(b"key", {"placements": []})
 
     assert scoped != b"key"
-    select, insert, read_back = cursor.calls
+    touch, select, insert, read_back = cursor.calls
+    assert touch[1] == (scoped, CACHE_USE_INTERVAL)
     assert select[1] == (scoped,)
     assert insert[1] is not None
     assert insert[1][0] == scoped
@@ -167,7 +187,8 @@ def test_layout_cache_uses_the_original_key_without_a_scope(
     repository.get_cached_text2pdf_layout(b"key")
     repository.save_cached_text2pdf_layout(b"key", {"placements": []})
 
-    select, insert, read_back = cursor.calls
+    touch, select, insert, read_back = cursor.calls
+    assert touch[1] == (b"key", CACHE_USE_INTERVAL)
     assert select[1] == (b"key",)
     assert insert[1] is not None
     assert insert[1][0] == b"key"
