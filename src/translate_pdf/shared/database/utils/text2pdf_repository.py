@@ -41,6 +41,17 @@ def get_cached_pdf(cache_key: str) -> CachedPdf | None:
         )
 
 
+def get_cached_pdf_run_id(cache_key: str) -> int | None:
+    """Return the processing run that rendered a stored PDF, or None without one."""
+    with open_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT run_id FROM text2pdf_cache WHERE cache_key = %s",
+            (bytes.fromhex(cache_key),),
+        )
+        row = cursor.fetchone()
+    return None if row is None else int(row[0])
+
+
 def save_cached_pdf(
     cache_key: str,
     run_id: int,

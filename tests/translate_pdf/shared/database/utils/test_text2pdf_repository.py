@@ -193,3 +193,16 @@ def test_layout_cache_uses_the_original_key_without_a_scope(
     assert insert[1] is not None
     assert insert[1][0] == b"key"
     assert read_back[1] == (b"key",)
+
+
+def test_get_cached_pdf_run_id_returns_the_run_or_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(monkeypatch, [(7,), None])
+
+    assert repository.get_cached_pdf_run_id("00ff") == 7
+    assert repository.get_cached_pdf_run_id("00ff") is None
+    assert cursor.calls[0] == (
+        "SELECT run_id FROM text2pdf_cache WHERE cache_key = %s",
+        (b"\x00\xff",),
+    )

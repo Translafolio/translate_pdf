@@ -26,6 +26,7 @@ from translate_pdf.shared.progress.model.run_event import (
     RunEventListener,
     RunStep,
 )
+from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.text2pdf.model.text2pdf_error import Text2PdfError
 from translate_pdf.translate.model.translation_provider_config import (
@@ -39,6 +40,8 @@ from translate_pdf.translate.model.translation_request_error import (
 )
 
 from .model.sdk_config import SdkConfig
+from .model.text_block import TextBlock
+from .model.text_edit import TextEdit
 from .model.translation_result import TranslationResult
 from .utils.translation_sdk import TranslationSDK
 
@@ -59,6 +62,7 @@ __all__ = [
     "OcrProviderType",
     "PdfValidationError",
     "Psycopg2ConnectionPool",
+    "RenderedPdf",
     "RunEvent",
     "RunEventKind",
     "RunEventListener",
@@ -66,6 +70,8 @@ __all__ = [
     "SdkConfig",
     "Text2PdfConfig",
     "Text2PdfError",
+    "TextBlock",
+    "TextEdit",
     "TranslationProviderConfig",
     "TranslationProviderType",
     "TranslationRequestError",

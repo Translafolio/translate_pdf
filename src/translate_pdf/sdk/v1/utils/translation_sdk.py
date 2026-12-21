@@ -59,8 +59,10 @@ from translate_pdf.shared.progress.model.run_event import (
     RunEvent,
     RunEventKind,
     RunEventListener,
+    RunStep,
 )
 from translate_pdf.shared.progress.utils.run_progress import (
+    StepProgress,
     report_event,
     use_event_listener,
 )
@@ -71,12 +73,20 @@ from translate_pdf.shared.series.utils.series_resolution import (
     resolve_document_series,
 )
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
+from translate_pdf.text2pdf.model.rendered_run import RenderedRun
 from translate_pdf.text2pdf.text2pdf import run_text2pdf_step
 from translate_pdf.text2pdf.utils.final_pdf_cache import (
     build_final_pdf_cache_settings,
     hash_final_pdf_cache_settings,
     load_cached_final_pdf,
 )
+from translate_pdf.text2pdf.utils.page_replacement import replace_pages
+from translate_pdf.text2pdf.utils.render_pdf import render_translated_pdf
+from translate_pdf.text2pdf.utils.rendered_run import (
+    load_rendered_run,
+    load_rendered_translation,
+)
+from translate_pdf.text2pdf.utils.text_edits import apply_text_edits, keep_pages
 from translate_pdf.translate.model.metadata import TranslationMetadata
 from translate_pdf.translate.providers.translation_provider_factory import (
     TranslationProviderFactory,
@@ -84,6 +94,8 @@ from translate_pdf.translate.providers.translation_provider_factory import (
 from translate_pdf.translate.translate import run_translate_step
 
 from ..model.sdk_config import SdkConfig
+from ..model.text_block import TextBlock
+from ..model.text_edit import TextEdit
 from ..model.translation_result import TranslationResult
 
 
@@ -283,6 +295,142 @@ class TranslationSDK:
             cached = load_cached_final_pdf(cache_key)
         return None if cached is None else cached.content
 
+    def load_text_blocks(
+        self, cache_key: str, page: int | None = None
+    ) -> tuple[TextBlock, ...] | None:
+        """Return the text blocks a stored PDF shows, in page and reading order.
+
+        A rerun with ``no_cache`` stores its PDF under the same key, and from then on
+        its blocks are returned.
+
+        Args:
+            cache_key: The ``cache_key`` of an earlier ``TranslationResult``.
+            page: Only this 1-based page of the source PDF, which has no blocks when
+                the run did not translate it. Only that page is read from the
+                database. None returns every page.
+
+        Returns:
+            The blocks, or None when no PDF is stored under the key.
+        """
+        with use_connection_provider(self._connection_provider):
+            stored = load_rendered_translation(cache_key, page)
+        if stored is None:
+            return None
+        pages, translation = stored
+        return tuple(
+            TextBlock(
+                page=pages.source_page(translated_page.page),
+                index=index,
+                source_text=span.translation.source_text,
+                translation=span.translation.translation,
+                x=span.bounding_box.x,
+                y=span.bounding_box.y,
+                width=span.bounding_box.width,
+                height=span.bounding_box.height,
+            )
+            for translated_page in translation.data
+            for index, span in enumerate(translated_page.text)
+        )
+
+    def render_pdf(
+        self,
+        source_pdf: bytes | Path,
+        cache_key: str,
+        edits: Sequence[TextEdit] = (),
+        *,
+        pages: Sequence[int] | None = None,
+        base_pdf: bytes | None = None,
+        file_name: str | None = None,
+        on_event: RunEventListener | None = None,
+    ) -> RenderedPdf:
+        """Render a stored translation again, with some blocks' text replaced.
+
+        Nothing is stored: neither the edits nor the PDF, so the cached PDF and
+        later runs keep the machine translation. The rendering settings, model and
+        cache scope come from this client's config, so pass the run's own. The
+        pages that the run translated are selected from ``source_pdf`` again.
+
+        Only the rendering step runs, and reports its events. Its ``total_pages``
+        is the number of pages rendered.
+
+        Args:
+            source_pdf: The PDF that was translated, as bytes or a path.
+            cache_key: The ``cache_key`` of the earlier ``TranslationResult``.
+            edits: Text to draw instead of the machine translation of some blocks.
+            pages: 1-based source pages to render. Other pages are copied from
+                ``base_pdf``. None renders every page and ignores ``base_pdf``.
+            base_pdf: The PDF to copy the other pages from, such as an earlier
+                result of this method. None uses the stored PDF.
+            file_name: Optional PDF filename when ``source_pdf`` is bytes.
+            on_event: Optional function called with each ``RunEvent``.
+
+        Returns:
+            The whole rendered PDF.
+
+        Raises:
+            LookupError: If no PDF is stored under the key.
+            ValueError: If a page was not translated by the run, an edit names a
+                block that does not exist or whose source text differs, or
+                ``base_pdf`` has another number of pages.
+        """
+        with TemporaryDirectory(prefix="translate-pdf-sdk-") as temporary_directory:
+            workspace = Path(temporary_directory)
+            input_path = self._prepare_input(source_pdf, workspace, file_name)
+            validate_pdf(input_path)
+            with use_connection_provider(self._connection_provider):
+                run = load_rendered_run(cache_key)
+                if run is None:
+                    raise LookupError("No PDF is stored under this cache key")
+                if pages is not None and base_pdf is None:
+                    stored = load_cached_final_pdf(cache_key)
+                    if stored is None:
+                        raise LookupError("No PDF is stored under this cache key")
+                    base_pdf = stored.content
+            selected_pages = run.pages.selected_pages
+            if selected_pages is not None:
+                input_path = select_pdf_pages(
+                    input_path, selected_pages, workspace / "selected"
+                )
+                validate_pdf(input_path)
+            translation = apply_text_edits(run.translation, _edits_by_span(run, edits))
+            ocr = run.ocr
+            step_pages = _step_pages(run, pages)
+            if step_pages is not None:
+                ocr, translation = keep_pages(ocr, translation, step_pages)
+            output_directory = workspace / "output"
+            output_directory.mkdir()
+            text2pdf_config = self._config.text2pdf
+            if self._config.skip_translation:
+                text2pdf_config = replace(text2pdf_config, redraw_unchanged=True)
+            with (
+                use_connection_provider(self._connection_provider),
+                use_cache_scope(self._config.cache_scope),
+                use_event_listener(_with_source_pages(on_event, selected_pages)),
+            ):
+                progress = StepProgress(run.run_id, RunStep.RENDERING)
+                progress.start(len(translation.data))
+                try:
+                    rendered = render_translated_pdf(
+                        input_path,
+                        output_directory / input_path.name,
+                        ocr,
+                        translation,
+                        text2pdf_config,
+                        self._config.translation,
+                        document_type=self._config.ocr.document_type,
+                        layout_config=self._config.ocr.llm_ocr,
+                        on_page_plan=lambda page, _: progress.complete_page(page),
+                    )
+                    if step_pages is not None and base_pdf is not None:
+                        rendered = replace_pages(
+                            base_pdf, rendered.content, step_pages
+                        )
+                except Exception as error:
+                    progress.fail(error)
+                    raise
+                progress.complete()
+                return rendered
+
     def delete_cache_scope(self, cache_scope: str) -> None:
         """Delete everything that runs with this ``cache_scope`` stored.
 
@@ -474,6 +622,51 @@ def _with_source_pages(
         listener(event)
 
     return report
+
+
+def _edits_by_span(
+    run: RenderedRun, edits: Sequence[TextEdit]
+) -> dict[tuple[int, int], str]:
+    """Key each edit by the page the steps read and its index there.
+
+    Raises:
+        ValueError: If an edit names a block that does not exist or whose source
+            text differs, as after a rerun with ``no_cache`` that read it otherwise.
+    """
+    spans = {
+        (page.page, index): span.translation.source_text
+        for page in run.translation.data
+        for index, span in enumerate(page.text)
+    }
+    found: dict[tuple[int, int], str] = {}
+    for edit in edits:
+        step_page = run.step_page(edit.page)
+        key = (step_page or 0, edit.index)
+        if step_page is None or spans.get(key) != edit.source_text:
+            raise ValueError(
+                f"An edit names a block that does not exist on page {edit.page}"
+            )
+        found[key] = edit.translation
+    return found
+
+
+def _step_pages(run: RenderedRun, pages: Sequence[int] | None) -> set[int] | None:
+    """Return the steps' numbers of source pages, or None for every page.
+
+    Raises:
+        ValueError: If a page was not translated by the run.
+    """
+    if pages is None:
+        return None
+    if not pages:
+        raise ValueError("pages must not be empty; use None for every page")
+    found: set[int] = set()
+    for page in pages:
+        step_page = run.step_page(page)
+        if step_page is None:
+            raise ValueError(f"The run did not translate page {page}")
+        found.add(step_page)
+    return found
 
 
 def _match_series_from_logos(ocr_result: Ocr2PdfMetadata) -> SeriesMatch | None:

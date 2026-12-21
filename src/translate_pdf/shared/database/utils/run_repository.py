@@ -154,6 +154,38 @@ def get_processing_run_step_result(run_id: int, step: str) -> object:
         return row[0]
 
 
+def get_processing_run_step_pages(run_id: int, step: str, pages: list[int]) -> object:
+    """Return a step's result with only the given pages in its ``data`` list.
+
+    The database leaves out the other pages, so large documents are not sent whole.
+    """
+    with open_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT jsonb_set(
+                result,
+                '{data}',
+                COALESCE(
+                    (
+                        SELECT jsonb_agg(page ORDER BY position)
+                        FROM jsonb_array_elements(result -> 'data')
+                            WITH ORDINALITY AS pages (page, position)
+                        WHERE (page ->> 'page')::integer = ANY (%s)
+                    ),
+                    '[]'::jsonb
+                )
+            )
+            FROM processing_run_steps
+            WHERE run_id = %s AND step_name = %s AND result IS NOT NULL
+            """,
+            (pages, run_id, step),
+        )
+        row = cursor.fetchone()
+        if row is None or row[0] is None:
+            raise ValueError(f"Processing run step is not available: {step}")
+        return row[0]
+
+
 def get_processing_run_steps(run_id: int) -> list[StepRun]:
     with open_connection() as connection, connection.cursor() as cursor:
         cursor.execute(

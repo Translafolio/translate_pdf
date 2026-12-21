@@ -13,6 +13,7 @@ from translate_pdf.ocr2pdf.model.metadata import (
     TextMetadata,
 )
 from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
+from translate_pdf.sdk.v1 import TextBlock, TextEdit
 from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
@@ -36,8 +37,15 @@ from translate_pdf.shared.series.model.series import Series
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
+from translate_pdf.text2pdf.model.rendered_run import RenderedRun
+from translate_pdf.text2pdf.model.run_page_selection import RunPageSelection
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
-from translate_pdf.translate.model.metadata import TranslationMetadata
+from translate_pdf.translate.model.metadata import (
+    TextTranslationMetadata,
+    TranslatedPageMetadata,
+    TranslatedTextMetadata,
+    TranslationMetadata,
+)
 
 
 def _ocr(success: bool = True) -> Ocr2PdfMetadata:
@@ -591,3 +599,217 @@ def test_delete_unused_cache_refuses_a_day_or_less(
         _sdk().delete_unused_cache(unused_for)
 
     assert deleted == []
+
+
+def _span(source: str, translation: str) -> TranslatedTextMetadata:
+    return TranslatedTextMetadata(
+        TextTranslationMetadata(source, translation), None, "9px", BoundingBox(1, 2, 3, 4)
+    )
+
+
+def _edited_run(selected: tuple[int, ...] | None = (4, 6)) -> RenderedRun:
+    """A run that read source pages 4 and 6 as its pages 1 and 2."""
+    ocr = replace(
+        _ocr(),
+        data=[
+            PageMetadata(page, [TextMetadata("Hello", None, "9px", BoundingBox(1, 2, 3, 4))])
+            for page in (1, 2)
+        ],
+    )
+    translation = replace(
+        _translation(),
+        data=[
+            TranslatedPageMetadata(1, [_span("Hello", "Hola"), _span("Bye", "Adiós")]),
+            TranslatedPageMetadata(2, [_span("Yes", "Sí")]),
+        ],
+    )
+    return RenderedRun(9, RunPageSelection(selected), ocr, translation)
+
+
+def test_load_text_blocks_by_source_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _edited_run()
+    asked: list[tuple[str, int | None]] = []
+
+    def load(key: str, page: int | None) -> tuple[RunPageSelection, TranslationMetadata] | None:
+        asked.append((key, page))
+        return None if key == "missing" else (run.pages, run.translation)
+
+    monkeypatch.setattr(sdk_module, "load_rendered_translation", load)
+    client = _sdk()
+
+    assert client.load_text_blocks("missing") is None
+    assert client.load_text_blocks("key", 6) == (
+        TextBlock(4, 0, "Hello", "Hola", 1, 2, 3, 4),
+        TextBlock(4, 1, "Bye", "Adiós", 1, 2, 3, 4),
+        TextBlock(6, 0, "Yes", "Sí", 1, 2, 3, 4),
+    )
+    assert asked == [("missing", None), ("key", 6)]
+
+
+class _Renderer:
+    """Stand in for the renderer, and remember what it was asked to draw."""
+
+    def __init__(self, content: bytes, failure: Exception | None = None) -> None:
+        self.content = content
+        self.failure = failure
+        self.translations: list[TranslationMetadata] = []
+        self.ocr_pages: list[list[int]] = []
+        self.redraw_unchanged: list[bool] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> RenderedPdf:
+        ocr = cast(Ocr2PdfMetadata, args[2])
+        translation = cast(TranslationMetadata, args[3])
+        config = cast(Text2PdfConfig, args[4])
+        self.ocr_pages.append([page.page for page in ocr.data])
+        self.translations.append(translation)
+        self.redraw_unchanged.append(config.redraw_unchanged)
+        on_page_plan = cast(Callable[[int, object], None], kwargs["on_page_plan"])
+        for page in translation.data:
+            on_page_plan(page.page, None)
+        if self.failure is not None:
+            raise self.failure
+        return RenderedPdf(self.content, 2)
+
+
+def _patch_rendering(
+    monkeypatch: pytest.MonkeyPatch,
+    run: RenderedRun | None,
+    renderer: _Renderer,
+    stored: RenderedPdf | None = None,
+) -> list[tuple[int, ...]]:
+    selected: list[tuple[int, ...]] = []
+    monkeypatch.setattr(sdk_module, "load_rendered_run", lambda key: run)
+    monkeypatch.setattr(sdk_module, "load_cached_final_pdf", lambda key: stored)
+    monkeypatch.setattr(
+        sdk_module,
+        "select_pdf_pages",
+        lambda path, pages, destination: selected.append(pages) or path,
+    )
+    monkeypatch.setattr(sdk_module, "render_translated_pdf", renderer)
+    monkeypatch.setattr(sdk_module, "save_cached_pdf", lambda *args: pytest.fail("Nothing is stored"))
+    return selected
+
+
+def test_render_pdf_draws_every_page_with_the_edits(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    renderer = _Renderer(b"%PDF-all")
+    selected = _patch_rendering(monkeypatch, _edited_run(), renderer)
+    monkeypatch.setattr(sdk_module, "replace_pages", lambda *args: pytest.fail("Nothing to splice"))
+    events: list[RunEvent] = []
+
+    result = _sdk().render_pdf(
+        pdf_content, "key", [TextEdit(4, 1, "Bye", "Chao")], on_event=events.append
+    )
+
+    assert result == RenderedPdf(b"%PDF-all", 2)
+    assert selected == [(4, 6)]
+    assert [span.translation.translation for span in renderer.translations[0].data[0].text] == [
+        "Hola",
+        "Chao",
+    ]
+    assert renderer.ocr_pages == [[1, 2]]
+    assert renderer.redraw_unchanged == [False]
+    assert [(event.kind, event.page, event.total_pages) for event in events] == [
+        (RunEventKind.STEP_STARTED, None, 2),
+        (RunEventKind.PAGE_COMPLETED, 4, 2),
+        (RunEventKind.PAGE_COMPLETED, 6, 2),
+        (RunEventKind.STEP_COMPLETED, None, 2),
+    ]
+    assert {event.step for event in events} == {RunStep.RENDERING}
+
+
+def test_render_pdf_splices_chosen_pages_into_the_stored_pdf(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    renderer = _Renderer(b"%PDF-page")
+    _patch_rendering(monkeypatch, _edited_run(), renderer, RenderedPdf(b"%PDF-stored", 2))
+    spliced: list[tuple[bytes, bytes, set[int]]] = []
+    monkeypatch.setattr(
+        sdk_module,
+        "replace_pages",
+        lambda base, rendered, pages: spliced.append((base, rendered, pages))
+        or RenderedPdf(b"%PDF-both", 2),
+    )
+    events: list[RunEvent] = []
+
+    result = _sdk().render_pdf(pdf_content, "key", pages=[6], on_event=events.append)
+
+    assert result == RenderedPdf(b"%PDF-both", 2)
+    assert spliced == [(b"%PDF-stored", b"%PDF-page", {2})]
+    assert renderer.ocr_pages == [[2]]
+    assert [page.page for page in renderer.translations[0].data] == [2]
+    assert events[0].total_pages == 1
+
+
+def test_render_pdf_splices_into_a_given_pdf_and_redraws_when_not_translating(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    renderer = _Renderer(b"%PDF-page")
+    selected = _patch_rendering(monkeypatch, _edited_run(None), renderer)
+    monkeypatch.setattr(
+        sdk_module,
+        "load_cached_final_pdf",
+        lambda key: pytest.fail("The given PDF is used"),
+    )
+    monkeypatch.setattr(
+        sdk_module, "replace_pages", lambda base, rendered, pages: RenderedPdf(base, 2)
+    )
+
+    result = _sdk(SdkConfig(skip_translation=True)).render_pdf(
+        pdf_content, "key", pages=[1], base_pdf=b"%PDF-mine"
+    )
+
+    assert result.content == b"%PDF-mine"
+    assert selected == []
+    assert renderer.redraw_unchanged == [True]
+
+
+def test_render_pdf_without_a_stored_pdf(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    _patch_rendering(monkeypatch, None, _Renderer(b"%PDF"))
+    with pytest.raises(LookupError):
+        _sdk().render_pdf(pdf_content, "key")
+
+    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF"), None)
+    with pytest.raises(LookupError):
+        _sdk().render_pdf(pdf_content, "key", pages=[4])
+
+
+@pytest.mark.parametrize(
+    ("edits", "pages", "message"),
+    [
+        ([TextEdit(5, 0, "Hello", "x")], None, "does not exist on page 5"),
+        ([TextEdit(4, 2, "Hello", "x")], None, "does not exist on page 4"),
+        ([TextEdit(4, 0, "Hallo", "x")], None, "does not exist on page 4"),
+        ([], [], "must not be empty"),
+        ([], [5], "did not translate page 5"),
+    ],
+)
+def test_render_pdf_refuses_unknown_blocks_and_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_content: bytes,
+    edits: list[TextEdit],
+    pages: list[int] | None,
+    message: str,
+) -> None:
+    renderer = _Renderer(b"%PDF")
+    _patch_rendering(monkeypatch, _edited_run(), renderer, RenderedPdf(b"%PDF", 2))
+
+    with pytest.raises(ValueError, match=message):
+        _sdk().render_pdf(pdf_content, "key", edits, pages=pages)
+
+    assert renderer.translations == []
+
+
+def test_render_pdf_reports_a_failed_rendering(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF", RuntimeError("secret")))
+    events: list[RunEvent] = []
+
+    with pytest.raises(RuntimeError):
+        _sdk().render_pdf(pdf_content, "key", on_event=events.append)
+
+    assert (events[-1].kind, events[-1].error_type) == (RunEventKind.STEP_FAILED, "RuntimeError")
