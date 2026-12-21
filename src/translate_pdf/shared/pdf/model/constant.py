@@ -6,3 +6,7 @@ PDF_HEADER_READ_SIZE = 10
 PDF_TRAILER_READ_SIZE = 4096
 PDF_EOF_MARKER = b"%%EOF"
 PDF_WHITESPACE = b"\x00\t\n\f\r "
+# First-page previews for lists of documents: small JPEGs, drawn once.
+PDF_PREVIEW_WIDTH_PX = 480
+PDF_PREVIEW_MAX_HEIGHT_PX = 1440
+PDF_PREVIEW_JPEG_QUALITY = 80

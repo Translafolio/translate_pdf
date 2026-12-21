@@ -16,9 +16,12 @@ from translate_pdf.shared.database.model.connection_provider import (
 from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
+from translate_pdf.shared.litellm.model.known_model import KnownModel
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
 from translate_pdf.shared.litellm.model.llm_model import LlmModel
+from translate_pdf.shared.litellm.utils.model_catalog import known_models
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.preview import render_pdf_preview
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
 from translate_pdf.shared.progress.model.run_event import (
     RunEvent,
@@ -50,6 +53,7 @@ __all__ = [
     "DatabaseConfig",
     "DocumentType",
     "GlossaryTermKind",
+    "KnownModel",
     "Language",
     "LlmConfig",
     "LlmModel",
@@ -77,5 +81,7 @@ __all__ = [
     "TranslationRequestError",
     "TranslationResult",
     "TranslationSDK",
+    "known_models",
+    "render_pdf_preview",
     "validate_pdf",
 ]
