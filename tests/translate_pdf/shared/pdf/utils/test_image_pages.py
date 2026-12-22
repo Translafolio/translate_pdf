@@ -316,3 +316,19 @@ def test_the_number_of_pictures_is_limited(tmp_path: Path) -> None:
         images_to_pdf([], LETTER, tmp_path / "new.pdf")
     with pytest.raises(PdfValidationError, match="1500 page limit$"):
         images_to_pdf([image] * 1501, LETTER, tmp_path / "new.pdf")
+
+
+@pytest.mark.parametrize("image_format", ["JPEG", "PNG", "WEBP"])
+def test_what_the_camera_wrote_is_left_out(tmp_path: Path, image_format: str) -> None:
+    exif = Image.Exif()
+    exif[0x010F] = "Secret Camera"
+    picture = _save(tmp_path / "picture", _picture(), image_format, exif=exif)
+    assert b"Secret Camera" in picture.read_bytes()
+
+    images_to_pdf([PageImage(picture)], LETTER, tmp_path / "new.pdf")
+
+    with pymupdf.open(tmp_path / "new.pdf") as document:
+        for xref in range(1, document.xref_length()):
+            if document.xref_is_stream(xref):
+                assert b"Secret Camera" not in document.xref_stream_raw(xref)
+                assert b"Secret Camera" not in document.xref_stream(xref)

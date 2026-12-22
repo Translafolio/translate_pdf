@@ -60,3 +60,15 @@ EXIF_ORIENTATION_MATRICES = {
     8: (0, 1, -1, 0, 1, 0),
 }
 CLOCKWISE_QUARTER_TURN_MATRIX = EXIF_ORIENTATION_MATRICES[6]
+
+JPEG_START_OF_IMAGE = 0xD8
+JPEG_END_OF_IMAGE = 0xD9
+JPEG_STANDALONE_MARKERS = frozenset({0x01, JPEG_START_OF_IMAGE})
+JPEG_COMMENT = 0xFE
+JPEG_APPLICATION_DATA = range(0xE0, 0xF0)
+# Application data that decides how the colors look, by marker and how it begins.
+JPEG_COLOR_DATA = {
+    0xE0: b"JFIF\0",
+    0xE2: b"ICC_PROFILE\0",
+    0xEE: b"Adobe",
+}

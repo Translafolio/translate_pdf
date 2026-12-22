@@ -25,6 +25,7 @@ from ..model.constant import (
 from ..model.image_page_layout import ImagePageLayout
 from ..model.image_validation_error import ImageValidationError
 from ..model.page_image import PageImage
+from .jpeg_metadata import strip_jpeg_metadata
 from .pdf_file import check_page_limit, safe_pdf_errors, write_pdf
 
 
@@ -35,7 +36,8 @@ def images_to_pdf(
 
     Pictures are PNG, JPEG or WebP, whatever their file name says. Each is turned as its
     camera stored it and then by its own quarter turns, fills the page inside the margins
-    and is centered. Transparent parts become white.
+    and is centered. Transparent parts become white. What a camera wrote about a photo,
+    such as its place, is left out.
 
     Raises:
         ImageValidationError: If a picture is damaged, too large or of another format.
@@ -129,7 +131,7 @@ def _read_picture(path: Path) -> tuple[bytes, tuple[int, int], pymupdf.Matrix]:
             # Decode a small version, only to find out whether the data is complete.
             image.draft(None, (size[0] // 8, size[1] // 8))
             image.load()
-            return content, size, turns
+            return strip_jpeg_metadata(content), size, turns
         return _encode_picture(image), size, turns
 
 
