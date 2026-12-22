@@ -240,10 +240,19 @@ def test_existing_text2pdf_error_is_raised_without_wrapping(
         lambda *args, **kwargs: (_ for _ in ()).throw(existing_error),
     )
 
-    with pytest.raises(Text2PdfError) as raised:
+    events: list[RunEvent] = []
+
+    with (
+        use_event_listener(events.append),
+        pytest.raises(Text2PdfError) as raised,
+    ):
         text2pdf.run_text2pdf_step(1, Text2PdfConfig())
 
     assert raised.value is existing_error
+    assert (events[-1].kind, events[-1].error_type) == (
+        RunEventKind.STEP_FAILED,
+        "ValueError",
+    )
 
 
 def test_each_rendered_page_is_stored_before_it_is_reported(

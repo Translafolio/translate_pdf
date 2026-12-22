@@ -140,7 +140,7 @@ def run_text2pdf_step(
                 run_id,
                 type(reporting_error).__name__,
             )
-        progress.fail(error)
+        progress.fail(error, error_type=failure.error_type)
         if failure is error:
             raise
         raise failure from error

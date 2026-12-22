@@ -40,6 +40,7 @@ from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.rendered_run import RenderedRun
 from translate_pdf.text2pdf.model.run_page_selection import RunPageSelection
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
+from translate_pdf.text2pdf.model.text2pdf_error import Text2PdfError
 from translate_pdf.translate.model.metadata import (
     TextTranslationMetadata,
     TranslatedPageMetadata,
@@ -803,13 +804,36 @@ def test_render_pdf_refuses_unknown_blocks_and_pages(
     assert renderer.translations == []
 
 
+@pytest.mark.parametrize(
+    ("error", "error_type"),
+    [
+        (RuntimeError("secret"), "RuntimeError"),
+        (
+            Text2PdfError(
+                "refused",
+                phase="plan page",
+                error_type="AuthenticationError",
+                page=1,
+                model=None,
+                stack=(),
+            ),
+            "AuthenticationError",
+        ),
+    ],
+)
 def test_render_pdf_reports_a_failed_rendering(
-    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_content: bytes,
+    error: Exception,
+    error_type: str,
 ) -> None:
-    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF", RuntimeError("secret")))
+    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF", error))
     events: list[RunEvent] = []
 
     with pytest.raises(RuntimeError):
         _sdk().render_pdf(pdf_content, "key", on_event=events.append)
 
-    assert (events[-1].kind, events[-1].error_type) == (RunEventKind.STEP_FAILED, "RuntimeError")
+    assert (events[-1].kind, events[-1].error_type) == (
+        RunEventKind.STEP_FAILED,
+        error_type,
+    )

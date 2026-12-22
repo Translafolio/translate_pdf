@@ -75,6 +75,7 @@ from translate_pdf.shared.series.utils.series_resolution import (
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.rendered_run import RenderedRun
 from translate_pdf.text2pdf.text2pdf import run_text2pdf_step
+from translate_pdf.text2pdf.utils.error_details import describe_text2pdf_error
 from translate_pdf.text2pdf.utils.final_pdf_cache import (
     build_final_pdf_cache_settings,
     hash_final_pdf_cache_settings,
@@ -426,7 +427,8 @@ class TranslationSDK:
                             base_pdf, rendered.content, step_pages
                         )
                 except Exception as error:
-                    progress.fail(error)
+                    failure = describe_text2pdf_error(error, phase="render PDF")
+                    progress.fail(error, error_type=failure.error_type)
                     raise
                 progress.complete()
                 return rendered

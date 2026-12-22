@@ -56,9 +56,14 @@ class StepProgress:
         """Report that the step succeeded."""
         self._report(RunEventKind.STEP_COMPLETED)
 
-    def fail(self, error: Exception) -> None:
-        """Report that the step failed, naming only the error's type."""
-        self._report(RunEventKind.STEP_FAILED, error_type=type(error).__name__)
+    def fail(self, error: Exception, *, error_type: str | None = None) -> None:
+        """Report that the step failed, naming only the error's type.
+
+        Give the type of the original error when ``error`` wraps it.
+        """
+        self._report(
+            RunEventKind.STEP_FAILED, error_type=error_type or type(error).__name__
+        )
 
     def _report(
         self,
