@@ -50,7 +50,7 @@ def run_text2pdf_step(
     token_usage = TokenUsageCollector()
     output_file: Path | None = None
     phase = "load run"
-    progress = StepProgress(run_id, RunStep.RENDERING)
+    progress = StepProgress(run_id, RunStep.RENDERING, token_usage)
 
     def save_page_plan(page_number: int, plan: dict[str, object]) -> None:
         """Persist a rendered page's plan, then report the page."""

@@ -49,6 +49,7 @@ from translate_pdf.shared.glossary.utils.glossary_prompt import (
 )
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
+from translate_pdf.shared.litellm.utils.token_usage import track_token_usage
 from translate_pdf.shared.pdf.model.constant import (
     MAX_PDF_SIZE_BYTES,
     MAX_PDF_SIZE_MIB,
@@ -480,8 +481,9 @@ class TranslationSDK:
                 use_connection_provider(self._connection_provider),
                 use_cache_scope(self._config.cache_scope),
                 use_event_listener(_with_source_pages(on_event, selected_pages)),
+                track_token_usage() as token_usage,
             ):
-                progress = StepProgress(run.run_id, RunStep.RENDERING)
+                progress = StepProgress(run.run_id, RunStep.RENDERING, token_usage)
                 progress.start(len(translation.data))
                 try:
                     rendered = render_translated_pdf(

@@ -1,10 +1,11 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from threading import Lock
 from typing import Protocol, cast
 
-from ..model.token_usage import TokenUsage
+from ..model.llm_usage import LlmPurpose, LlmUsage
+from ..model.token_usage import TokenUsage, TokenUsageByPurpose
 
 
 class CompletionUsage(Protocol):
@@ -68,10 +69,12 @@ def _read_token_count(usage: dict[str, object], name: str) -> int:
 
 class TokenUsageCollector:
     def __init__(self) -> None:
-        self._usage = empty_token_usage()
+        self._usage: TokenUsageByPurpose = {}
         self._lock = Lock()
 
-    def record_response(self, usage: CompletionUsage | None) -> None:
+    def record_response(
+        self, usage: CompletionUsage | None, purpose: LlmPurpose | None = None
+    ) -> None:
         if usage is None:
             self.add(
                 {
@@ -80,7 +83,8 @@ class TokenUsageCollector:
                     "totalTokens": 0,
                     "calls": 1,
                     "reportedCalls": 0,
-                }
+                },
+                purpose,
             )
             return
 
@@ -106,28 +110,55 @@ class TokenUsageCollector:
                 ),
                 "calls": 1,
                 "reportedCalls": int(has_usage),
-            }
+            },
+            purpose,
         )
 
-    def add(self, usage: TokenUsage) -> None:
+    def add(self, usage: TokenUsage, purpose: LlmPurpose | None = None) -> None:
         with self._lock:
-            self._usage = merge_token_usage(self._usage, usage)
+            self._usage[purpose] = merge_token_usage(
+                self._usage.get(purpose, empty_token_usage()), usage
+            )
+
+    def add_all(self, usage: Mapping[LlmPurpose | None, TokenUsage]) -> None:
+        """Add what another collector counted, such as that of a worker process."""
+        for purpose, purpose_usage in usage.items():
+            self.add(purpose_usage, purpose)
 
     def snapshot(self) -> TokenUsage:
+        """Return the usage of all calls together."""
+        total = empty_token_usage()
+        for usage in self.by_purpose().values():
+            total = merge_token_usage(total, usage)
+        return total
+
+    def by_purpose(self) -> TokenUsageByPurpose:
+        """Return a copy of the usage of each purpose that called a model."""
         with self._lock:
-            return {
-                "promptTokens": self._usage["promptTokens"],
-                "completionTokens": self._usage["completionTokens"],
-                "totalTokens": self._usage["totalTokens"],
-                "calls": self._usage["calls"],
-                "reportedCalls": self._usage["reportedCalls"],
-            }
+            return dict(self._usage)
+
+    def llm_usage(self) -> tuple[LlmUsage, ...]:
+        """Return the usage of each purpose for progress events."""
+        usage = self.by_purpose()
+        return tuple(
+            LlmUsage(
+                purpose=purpose,
+                prompt_tokens=usage[purpose]["promptTokens"],
+                completion_tokens=usage[purpose]["completionTokens"],
+                calls=usage[purpose]["calls"],
+                reported_calls=usage[purpose]["reportedCalls"],
+            )
+            for purpose in LlmPurpose
+            if purpose in usage
+        )
 
 
-def record_completion_usage(usage: CompletionUsage | None) -> None:
+def record_completion_usage(
+    usage: CompletionUsage | None, purpose: LlmPurpose | None = None
+) -> None:
     collector = _current_collector.get()
     if collector is not None:
-        collector.record_response(usage)
+        collector.record_response(usage, purpose)
 
 
 @contextmanager

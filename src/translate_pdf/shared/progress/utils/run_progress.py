@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
+from ...litellm.utils.token_usage import TokenUsageCollector
 from ..model.run_event import RunEvent, RunEventKind, RunEventListener, RunStep
 
 _active_listener: ContextVar[RunEventListener | None] = ContextVar(
@@ -31,10 +32,19 @@ def report_event(event: RunEvent) -> None:
 class StepProgress:
     """Count the pages of one step and report each change."""
 
-    def __init__(self, run_id: int, step: RunStep) -> None:
-        """Describe the step; nothing is reported until it starts."""
+    def __init__(
+        self,
+        run_id: int,
+        step: RunStep,
+        token_usage: TokenUsageCollector | None = None,
+    ) -> None:
+        """Describe the step; nothing is reported until it starts.
+
+        ``token_usage`` counts the tokens of the step while it runs.
+        """
         self._run_id = run_id
         self._step = step
+        self._token_usage = token_usage or TokenUsageCollector()
         self._completed_pages = 0
         self._cached_pages = 0
         self._total_pages: int | None = None
@@ -82,5 +92,10 @@ class StepProgress:
                 cached_pages=self._cached_pages,
                 total_pages=self._total_pages,
                 error_type=error_type,
+                token_usage=(
+                    ()
+                    if kind is RunEventKind.STEP_STARTED
+                    else self._token_usage.llm_usage()
+                ),
             )
         )

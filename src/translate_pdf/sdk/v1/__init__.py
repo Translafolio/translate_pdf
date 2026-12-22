@@ -19,6 +19,7 @@ from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.known_model import KnownModel
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
 from translate_pdf.shared.litellm.model.llm_model import LlmModel
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
 from translate_pdf.shared.litellm.utils.model_catalog import known_models
 from translate_pdf.shared.pdf.model.image_page_layout import (
     ImagePageLayout,
@@ -80,6 +81,8 @@ __all__ = [
     "LlmModelId",
     "LlmOcrConfig",
     "LlmOcrResponseError",
+    "LlmPurpose",
+    "LlmUsage",
     "OCRConfig",
     "OCRDpi",
     "OcrEngineUnavailableError",

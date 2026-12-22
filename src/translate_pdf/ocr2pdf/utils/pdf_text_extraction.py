@@ -109,7 +109,7 @@ def process_pdf_text_extraction(
     token_usage = TokenUsageCollector()
     low_confidence_pages: list[int] = []
     ocr_attempted = False
-    progress = StepProgress(run_id, RunStep.OCR)
+    progress = StepProgress(run_id, RunStep.OCR, token_usage)
     logger.info(
         "PDF text extraction started input: %s output: %s",
         input_path.as_posix(),

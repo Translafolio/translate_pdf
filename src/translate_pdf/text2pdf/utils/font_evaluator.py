@@ -10,6 +10,7 @@ from typing import cast
 from litellm.exceptions import APIError
 
 from ...shared.litellm.model.llm_config import LlmConfig
+from ...shared.litellm.model.llm_usage import LlmPurpose
 from ...shared.litellm.utils.completion import complete
 from ...shared.litellm.utils.payload import compact_json
 from ..model.constant import FONT_SELECTION_PROMPT
@@ -122,6 +123,7 @@ def _request_font_choices(
                 },
             ],
             response_format={"type": "json_object"},
+            purpose=LlmPurpose.FONT_SELECTION,
         )
     except (APIError, OSError, RuntimeError, TypeError, ValueError) as error:
         logger.warning("Font evaluation request failed (%s)", type(error).__name__)
