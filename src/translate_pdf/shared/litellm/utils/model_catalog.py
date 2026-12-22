@@ -6,6 +6,8 @@ import litellm
 from ..model.known_model import KnownModel
 
 _CHAT_MODES = frozenset({"chat", "responses"})
+# LiteLLM lists the price of OpenAI's code interpreter among the chat models.
+_NOT_MODELS = frozenset({"container"})
 
 
 def known_models(provider: str) -> tuple[KnownModel, ...]:
@@ -33,8 +35,10 @@ def _catalogue() -> dict[str, tuple[KnownModel, ...]]:
         if not isinstance(provider, str) or details.get("mode") not in _CHAT_MODES:
             continue
         model_id = name.removeprefix(f"{provider}/")
+        if model_id in _NOT_MODELS:
+            continue
         models = by_provider.setdefault(provider, {})
-        # Both spellings of one model carry the same details; keep the first.
+        # Both spellings mean one model, and nearly always agree; keep the first.
         models.setdefault(model_id, _known_model(model_id, details))
     return {
         provider: tuple(sorted(models.values(), key=lambda model: model.id))
