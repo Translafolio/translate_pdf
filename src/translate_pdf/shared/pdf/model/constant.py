@@ -34,3 +34,28 @@ IMAGE_REDUCING_GAP = 3.0
 IMAGE_MAX_COMPRESSED_RATIO = 0.9
 # Larger pictures are refused, or left alone, before their pixels are decoded.
 MAX_IMAGE_PIXELS = 100_000_000
+# Pictures to PDF. Page sizes are in points, in portrait.
+PAGE_SIZE_POINTS = {
+    "a4": (595.276, 841.89),
+    "letter": (612.0, 792.0),
+    "legal": (612.0, 1008.0),
+}
+# Margins are parts of the page's width.
+PAGE_MARGIN_RATIOS = {"none": 0.0, "small": 0.05, "large": 0.1}
+PAGE_IMAGE_FORMATS = ("PNG", "JPEG", "WEBP")
+PAGE_IMAGE_JPEG_QUALITY = 95
+PAGE_IMAGE_JPEG_SUBSAMPLING = 0
+PAGE_IMAGE_PNG_COMPRESSION = 1
+EXIF_ORIENTATION_TAG = 0x0112
+# How each EXIF orientation moves the unit square that a PDF draws a picture in.
+EXIF_ORIENTATION_MATRICES = {
+    1: (1, 0, 0, 1, 0, 0),
+    2: (-1, 0, 0, 1, 1, 0),
+    3: (-1, 0, 0, -1, 1, 1),
+    4: (1, 0, 0, -1, 0, 1),
+    5: (0, -1, -1, 0, 1, 1),
+    6: (0, -1, 1, 0, 0, 1),
+    7: (0, 1, 1, 0, 0, 0),
+    8: (0, 1, -1, 0, 1, 0),
+}
+CLOCKWISE_QUARTER_TURN_MATRIX = EXIF_ORIENTATION_MATRICES[6]

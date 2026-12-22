@@ -20,9 +20,17 @@ from translate_pdf.shared.litellm.model.known_model import KnownModel
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
 from translate_pdf.shared.litellm.model.llm_model import LlmModel
 from translate_pdf.shared.litellm.utils.model_catalog import known_models
+from translate_pdf.shared.pdf.model.image_page_layout import (
+    ImagePageLayout,
+    PageMargin,
+    PageSize,
+)
+from translate_pdf.shared.pdf.model.image_validation_error import ImageValidationError
+from translate_pdf.shared.pdf.model.page_image import PageImage
 from translate_pdf.shared.pdf.model.page_range_error import PageRangeError
 from translate_pdf.shared.pdf.model.pdf_compression import PdfCompression
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.image_pages import images_to_pdf
 from translate_pdf.shared.pdf.utils.page_tools import (
     arrange_pdf,
     compress_pdf,
@@ -62,6 +70,8 @@ __all__ = [
     "DatabaseConfig",
     "DocumentType",
     "GlossaryTermKind",
+    "ImagePageLayout",
+    "ImageValidationError",
     "KnownModel",
     "Language",
     "LlmConfig",
@@ -73,7 +83,10 @@ __all__ = [
     "OCRDpi",
     "OcrEngineUnavailableError",
     "OcrProviderType",
+    "PageImage",
+    "PageMargin",
     "PageRangeError",
+    "PageSize",
     "PdfCompression",
     "PdfValidationError",
     "Psycopg2ConnectionPool",
@@ -94,6 +107,7 @@ __all__ = [
     "TranslationSDK",
     "arrange_pdf",
     "compress_pdf",
+    "images_to_pdf",
     "known_models",
     "merge_pdfs",
     "render_pdf_preview",
