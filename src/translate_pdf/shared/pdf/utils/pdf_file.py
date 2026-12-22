@@ -39,7 +39,11 @@ def safe_pdf_errors() -> Iterator[None]:
 
 @contextmanager
 def open_pdf(input_path: Path) -> Iterator[pymupdf.Document]:
-    """Open a PDF that has pages and needs no password."""
+    """Open a PDF that has pages, needs no password and is within the limits."""
+    if input_path.stat().st_size > MAX_PDF_SIZE_BYTES:
+        raise PdfValidationError(
+            f"Input PDF exceeds the {MAX_PDF_SIZE_MIB} MiB size limit"
+        )
     with pymupdf.open(input_path) as document:
         if not document.is_pdf:
             raise PdfValidationError("Input file is not a PDF document")
@@ -47,6 +51,10 @@ def open_pdf(input_path: Path) -> Iterator[pymupdf.Document]:
             raise PdfValidationError("Password-protected PDFs are not supported")
         if document.page_count < 1:
             raise PdfValidationError("Input PDF must contain at least one page")
+        if document.page_count > MAX_PDF_PAGE_COUNT:
+            raise PdfValidationError(
+                f"Input PDF exceeds the {MAX_PDF_PAGE_COUNT} page limit"
+            )
         yield document
 
 
@@ -58,15 +66,27 @@ def check_page_limit(page_count: int) -> None:
 
 
 def write_pdf(
-    document: pymupdf.Document, destination: Path, *, garbage: int = PDF_GARBAGE_LEVEL
+    document: pymupdf.Document,
+    destination: Path,
+    *,
+    garbage: int = PDF_GARBAGE_LEVEL,
+    keeps_id: bool = False,
 ) -> int:
     """Save ``document`` as a valid PDF and return its page count.
 
+    With ``keeps_id`` the file stays the same document to other programs. Its new
+    identifier would be random, and so would be its size, by a few bytes.
     ``destination`` only appears when it is complete and valid.
     """
     unfinished = destination.with_name(f".{destination.stem}.part.pdf")
     try:
-        document.save(unfinished, garbage=garbage, deflate=True, use_objstms=1)
+        document.save(
+            unfinished,
+            garbage=garbage,
+            deflate=True,
+            use_objstms=1,
+            no_new_id=keeps_id,
+        )
         if unfinished.stat().st_size > MAX_PDF_SIZE_BYTES:
             raise PdfValidationError(
                 f"The new PDF exceeds the {MAX_PDF_SIZE_MIB} MiB size limit"

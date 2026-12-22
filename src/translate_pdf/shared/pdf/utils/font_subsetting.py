@@ -15,8 +15,7 @@ def can_subset_fonts(source: Path) -> bool:
             # People can still type characters into a form that its text doesn't use.
             if not pages or document.is_form_pdf:
                 return False
-            step = max(1, len(pages) // FONT_CHECK_PAGE_COUNT)
-            checked = pages[::step][:FONT_CHECK_PAGE_COUNT]
+            checked = _spread(pages, FONT_CHECK_PAGE_COUNT)
             before = [_page_digest(document, number) for number in checked]
             document.subset_fonts()
             return before == [_page_digest(document, number) for number in checked]
@@ -34,6 +33,13 @@ def _pages_with_whole_fonts(document: pymupdf.Document) -> list[int]:
             for _, extension, _, name, *_ in document.get_page_fonts(number)
         )
     ]
+
+
+def _spread(pages: list[int], count: int) -> list[int]:
+    """Return at most ``count`` pages at even distances, with the first and the last."""
+    if len(pages) <= count:
+        return pages
+    return [pages[index * (len(pages) - 1) // (count - 1)] for index in range(count)]
 
 
 def _page_digest(document: pymupdf.Document, number: int) -> bytes:

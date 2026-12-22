@@ -12,6 +12,9 @@ from ..model.constant import (
 )
 
 # Markers inside the pixel data are escaped, restart or fill bytes.
+_JFIF = JPEG_COLOR_DATA[0xE0]
+# Everything before the size of the thumbnail.
+_JFIF_HEADER_LENGTH = 12
 _MARKER = re.compile(rb"\xff([^\x00\xd0-\xd7\xff])")
 
 
@@ -38,9 +41,19 @@ def strip_jpeg_metadata(content: bytes) -> bytes:
         # Pixel data has no length. It goes on until the next marker.
         following = _MARKER.search(content, position)
         end = len(content) if following is None else following.start()
+        if data.startswith(_JFIF):
+            kept += _without_thumbnail(data)
+            position = end
+            continue
         kept += content[marker.start() : end]
         position = end
     return bytes(kept + b"\xff\xd9")
+
+
+def _without_thumbnail(data: bytes) -> bytes:
+    """Return a JFIF segment with its version and density, but no small picture."""
+    header = data[:_JFIF_HEADER_LENGTH].ljust(_JFIF_HEADER_LENGTH, b"\0") + b"\0\0"
+    return b"\xff\xe0" + struct.pack(">H", len(header) + 2) + header
 
 
 def _is_metadata(code: int, data: bytes) -> bool:

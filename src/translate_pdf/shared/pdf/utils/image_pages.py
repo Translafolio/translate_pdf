@@ -15,6 +15,7 @@ from ..model.constant import (
     EXIF_ORIENTATION_TAG,
     MAX_IMAGE_PIXELS,
     MAX_PDF_SIZE_BYTES,
+    MAX_PDF_SIZE_MIB,
     PAGE_IMAGE_FORMATS,
     PAGE_IMAGE_JPEG_QUALITY,
     PAGE_IMAGE_JPEG_SUBSAMPLING,
@@ -25,6 +26,7 @@ from ..model.constant import (
 from ..model.image_page_layout import ImagePageLayout
 from ..model.image_validation_error import ImageValidationError
 from ..model.page_image import PageImage
+from ..model.pdf_validation_error import PdfValidationError
 from .jpeg_metadata import strip_jpeg_metadata
 from .pdf_file import check_page_limit, safe_pdf_errors, write_pdf
 
@@ -51,11 +53,18 @@ def images_to_pdf(
         width, height = height, width
     margin = width * PAGE_MARGIN_RATIOS[layout.margin]
     area = pymupdf.Rect(margin, margin, width - margin, height - margin)
+    # A picture that is used again is only stored once.
+    sizes: dict[int, int] = {}
     with pymupdf.open() as document:
         for image in images:
             with _safe_picture_errors():
                 page = document.new_page(width=width, height=height)
-                _draw_picture(page, area, image)
+                xref = _draw_picture(page, area, image)
+                sizes[xref] = len(document.xref_stream_raw(xref))
+            if sum(sizes.values()) > MAX_PDF_SIZE_BYTES:
+                raise PdfValidationError(
+                    f"The new PDF would exceed the {MAX_PDF_SIZE_MIB} MiB size limit"
+                )
         with safe_pdf_errors():
             return write_pdf(document, destination)
 
@@ -86,8 +95,11 @@ def _safe_picture_errors() -> Iterator[None]:
         raise ImageValidationError("The picture could not be read safely") from None
 
 
-def _draw_picture(page: pymupdf.Page, area: pymupdf.Rect, image: PageImage) -> None:
-    """Draw a picture centered in ``area``, turning it without touching its pixels."""
+def _draw_picture(page: pymupdf.Page, area: pymupdf.Rect, image: PageImage) -> int:
+    """Draw a picture centered in ``area``, turning it without touching its pixels.
+
+    Return the number of the picture's object.
+    """
     content, (width, height), turns = _read_picture(image.path)
     for _ in range(image.quarter_turns % 4):
         turns *= pymupdf.Matrix(*CLOCKWISE_QUARTER_TURN_MATRIX)
@@ -106,11 +118,15 @@ def _draw_picture(page: pymupdf.Page, area: pymupdf.Rect, image: PageImage) -> N
     )
     page.insert_image(page.rect, stream=content)
     # insert_image can't mirror, so replace its drawing instructions.
-    name = page.get_images()[0][7]
+    xref, name = page.get_images()[0][0], page.get_images()[0][7]
     numbers = " ".join(f"{value:.5f}" for value in placement)
     page.parent.update_stream(
         page.get_contents()[0], f"q {numbers} cm /{name} Do Q".encode()
     )
+    if page.parent.xref_get_key(xref, "Filter")[0] == "null":
+        # Pixels are only packed when the PDF is saved, and many pictures fill the memory.
+        page.parent.update_stream(xref, page.parent.xref_stream_raw(xref))
+    return int(xref)
 
 
 def _read_picture(path: Path) -> tuple[bytes, tuple[int, int], pymupdf.Matrix]:

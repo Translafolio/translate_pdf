@@ -332,3 +332,38 @@ def test_what_the_camera_wrote_is_left_out(tmp_path: Path, image_format: str) ->
             if document.xref_is_stream(xref):
                 assert b"Secret Camera" not in document.xref_stream_raw(xref)
                 assert b"Secret Camera" not in document.xref_stream(xref)
+
+
+def test_the_size_is_limited_while_pictures_are_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = [
+        _save(tmp_path / f"{seed}.png", Image.effect_noise((200, 200), 60 + seed), "PNG")
+        for seed in range(3)
+    ]
+    monkeypatch.setattr(image_pages, "MAX_PDF_SIZE_BYTES", 90_000)
+    read: list[Path] = []
+    original = image_pages._read_picture
+    monkeypatch.setattr(
+        image_pages, "_read_picture", lambda path: read.append(path) or original(path)
+    )
+
+    # The same picture is only stored once.
+    assert images_to_pdf([PageImage(noise[0])] * 5, LETTER, tmp_path / "same.pdf") == 5
+    read.clear()
+    with pytest.raises(PdfValidationError, match="size limit$"):
+        images_to_pdf([PageImage(path) for path in noise * 2], LETTER, tmp_path / "all.pdf")
+
+    assert read == noise
+    assert not (tmp_path / "all.pdf").exists()
+
+
+def test_pixels_are_packed_when_a_picture_is_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _save(tmp_path / "plain.png", Image.new("RGB", (1000, 1000), "red"), "PNG")
+    monkeypatch.setattr(image_pages, "MAX_PDF_SIZE_BYTES", 100_000)
+
+    assert images_to_pdf([PageImage(path)], LETTER, tmp_path / "new.pdf") == 1
+
+    assert _is_close(_render(tmp_path / "new.pdf").getpixel((300, 400)), COLORS["red"])

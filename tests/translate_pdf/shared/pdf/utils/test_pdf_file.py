@@ -68,6 +68,25 @@ def test_refuses_another_kind_of_document(tmp_path: Path) -> None:
         pass
 
 
+@pytest.mark.parametrize(
+    ("limit", "message"),
+    [("MAX_PDF_SIZE_BYTES", "size limit$"), ("MAX_PDF_PAGE_COUNT", "page limit$")],
+)
+def test_refuses_a_pdf_over_the_limits(
+    tmp_path: Path,
+    pdf_content: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    message: str,
+) -> None:
+    source = tmp_path / "source.pdf"
+    source.write_bytes(pdf_content)
+    monkeypatch.setattr(pdf_file, limit, 0)
+
+    with pytest.raises(PdfValidationError, match=message), open_pdf(source):
+        pass
+
+
 def test_refuses_a_pdf_without_pages(tmp_path: Path, pdf_content: bytes) -> None:
     source = tmp_path / "empty.pdf"
     source.write_bytes(pdf_content.replace(b"/Count 1", b"/Count 0"))

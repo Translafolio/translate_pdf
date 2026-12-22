@@ -68,10 +68,12 @@ def split_pdf(
     """
     if not ranges:
         raise PageRangeError("At least one range must be selected")
-    selections = [range(first, last + 1) for first, last in ranges]
     with safe_pdf_errors(), open_pdf(source) as document:
-        for selection in selections:
-            _check_pages(document, selection)
+        for first, last in ranges:
+            # Only the ends are compared, as a wrong range can be endlessly long.
+            if not 1 <= first <= last <= document.page_count:
+                raise PageRangeError("Selected pages are not in the PDF")
+    selections = [range(first, last + 1) for first, last in ranges]
     destination.mkdir(parents=True, exist_ok=True)
     digits = max(3, len(str(len(selections))))
     parts: list[Path] = []
@@ -98,7 +100,10 @@ def compress_pdf(source: Path, level: PdfCompression, destination: Path) -> int:
             if subset_fonts:
                 document.subset_fonts()
             page_count = write_pdf(
-                document, destination, garbage=PDF_COMPRESSED_GARBAGE_LEVEL
+                document,
+                destination,
+                garbage=PDF_COMPRESSED_GARBAGE_LEVEL,
+                keeps_id=True,
             )
             is_damaged = document.is_repaired
     # The bytes of a damaged source would not pass validation, but the new ones do.

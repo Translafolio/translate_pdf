@@ -73,3 +73,22 @@ def test_a_missing_end_is_added() -> None:
 def test_a_cut_segment_is_refused() -> None:
     with pytest.raises(struct.error):
         strip_jpeg_metadata(b"\xff\xd8\xff\xe1\x00")
+
+
+def test_a_thumbnail_beside_the_color_data_goes() -> None:
+    content = _photo()
+    start = content.index(b"JFIF\0")
+    small = b"Secret small picture".ljust(8 * 8 * 3)
+    header = content[start : start + 12] + b"\x08\x08" + small
+    with_thumbnail = (
+        b"\xff\xd8\xff\xe0"
+        + struct.pack(">H", len(header) + 2)
+        + header
+        + content[start + 14 :]
+    )
+
+    stripped = strip_jpeg_metadata(with_thumbnail)
+
+    assert b"Secret" not in stripped
+    assert stripped == strip_jpeg_metadata(content)
+    assert _pixels(stripped) == _pixels(content)

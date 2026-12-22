@@ -97,7 +97,7 @@ def test_split_writes_ranges_that_sort_by_name(tmp_path: Path) -> None:
     assert [_texts(part) for part in parts] == [["c", "d"], ["a", "b", "c"], ["b"]]
 
 
-@pytest.mark.parametrize("ranges", [[], [(2, 1)], [(1, 2), (2, 3)], [(0, 1)]])
+@pytest.mark.parametrize("ranges", [[], [(2, 1)], [(1, 2), (2, 3)], [(0, 1)], [(1, 10**15)]])
 def test_split_refuses_ranges_outside_the_pdf(
     tmp_path: Path, ranges: list[tuple[int, int]]
 ) -> None:

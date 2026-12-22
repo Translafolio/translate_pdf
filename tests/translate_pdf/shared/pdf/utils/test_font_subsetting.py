@@ -66,3 +66,23 @@ def test_fonts_stay_whole_when_subsetting_fails(
     monkeypatch.setattr(pymupdf.Document, "subset_fonts", fail)
 
     assert not can_subset_fonts(source)
+
+
+def test_the_checked_pages_reach_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.pdf"
+    font = pymupdf.Font("cjk").buffer
+    with pymupdf.open() as document:
+        for _ in range(39):
+            page = document.new_page()
+            page.insert_font(fontname="F0", fontbuffer=font)
+            page.insert_text((72, 72), "Example", fontname="F0")
+        document.save(source, garbage=4, deflate=True)
+
+    def damage(document: pymupdf.Document) -> None:
+        document[-1].draw_rect((0, 0, 100, 100), fill=(0, 0, 0))
+
+    monkeypatch.setattr(pymupdf.Document, "subset_fonts", damage)
+
+    assert not can_subset_fonts(source)
