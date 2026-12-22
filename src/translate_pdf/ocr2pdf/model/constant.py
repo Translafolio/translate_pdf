@@ -368,3 +368,6 @@ COPIED_LINE_MAXIMUM_THICKNESS_RATIO = 2.2
 COPIED_LINE_MAXIMUM_PITCH_RATIO = 1.8
 # Lines whose smaller size is less than this share of the other are separate blocks.
 COPIED_LINE_MINIMUM_SIZE_RATIO = 0.75
+# Each character is compared with all others. Pages printed character by character have
+# fewer than these many; damaged or hostile ones can have hundreds of thousands.
+COPIED_UPRIGHT_CHARACTERS_LIMIT = 4000

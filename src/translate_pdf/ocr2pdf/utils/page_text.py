@@ -7,6 +7,7 @@ from ..model.constant import (
     COPIED_LINE_MAXIMUM_PITCH_RATIO,
     COPIED_LINE_MAXIMUM_THICKNESS_RATIO,
     COPIED_LINE_MINIMUM_SIZE_RATIO,
+    COPIED_UPRIGHT_CHARACTERS_LIMIT,
     DOCUMENT_REGION_KINDS,
     LINE_SPAN_MAXIMUM_GAP_RATIO,
 )
@@ -67,6 +68,8 @@ def _read_vertical_text(spans: list[TextMetadata]) -> list[TextMetadata]:
     Some files print such text one character at a time, which reads as many lines.
     """
     if any(span.kind is not None for span in spans):
+        return spans
+    if len(spans) > COPIED_UPRIGHT_CHARACTERS_LIMIT:
         return spans
     lines = _join_upright_characters(spans)
     if not is_vertical_page(lines):

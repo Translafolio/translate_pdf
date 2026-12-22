@@ -6,6 +6,7 @@ from translate_pdf.ocr2pdf.model.metadata import (
     TextMetadata,
 )
 from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
+from translate_pdf.ocr2pdf.utils import page_text
 from translate_pdf.ocr2pdf.utils.page_text import build_plain_page_text
 
 
@@ -116,3 +117,18 @@ def test_short_horizontal_lines_are_not_columns() -> None:
         _span("b", y=13, width=8),
         _span("a long line of text", y=26, width=150),
     ) == "A\nb\na long line of text"
+
+
+def test_pages_with_too_many_lines_are_not_searched_for_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    columns = [
+        _span(letter, x, y * 10, 10, 10)
+        for x, letters in ((20, "縦書"), (0, "の本"))
+        for y, letter in enumerate(letters)
+    ]
+    assert _text(*columns) == "縦書\n\nの本"
+
+    monkeypatch.setattr(page_text, "COPIED_UPRIGHT_CHARACTERS_LIMIT", 3)
+
+    assert _text(*columns) == "縦\n書\n\nの\n本"
