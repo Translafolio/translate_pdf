@@ -7,7 +7,11 @@ from translate_pdf.ocr2pdf.model.metadata import (
     TextMetadata,
 )
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
-from translate_pdf.text2pdf.utils.text_edits import apply_text_edits, keep_pages
+from translate_pdf.text2pdf.utils.text_edits import (
+    apply_text_edits,
+    keep_pages,
+    remove_marks,
+)
 from translate_pdf.translate.model.metadata import (
     TextTranslationMetadata,
     TranslatedPageMetadata,
@@ -49,6 +53,16 @@ def test_apply_text_edits_refuses_unknown_spans() -> None:
 
     with pytest.raises(ValueError, match="do not exist: 2"):
         apply_text_edits(translation, {(1, 1): "x", (2, 0): "y"})
+
+
+def test_remove_marks_leaves_the_text_as_it_reads() -> None:
+    translation = _translation(
+        TranslatedPageMetadata(1, [_span("H<sub>2</sub>O", "<b>Agua</b>", "long")])
+    )
+
+    plain = remove_marks(translation)
+
+    assert plain.data[0].text[0].translation == TextTranslationMetadata("H2O", "Agua", "long")
 
 
 def test_keep_pages_keeps_both_steps_pages() -> None:

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 from psycopg2.errors import UndefinedTable
 
+from translate_pdf.shared.database.model.cached_pdf_origin import CachedPdfOrigin
 from translate_pdf.shared.database.model.constant import CACHE_USE_INTERVAL
 from translate_pdf.shared.database.utils import text2pdf_repository as repository
 from translate_pdf.shared.database.utils.cache_scope import (
@@ -17,7 +18,7 @@ from translate_pdf.shared.database.utils.cache_scope import (
 class Cursor:
     def __init__(self, rows: Sequence[tuple[object, ...] | None]) -> None:
         self.rows = iter(rows)
-        self.calls: list[tuple[str, tuple[object, ...] | None]] = []
+        self.calls: list[tuple[str, tuple[object, ...] | dict[str, object] | None]] = []
         self.execute_error: UndefinedTable | None = None
 
     def __enter__(self) -> Self:
@@ -26,7 +27,7 @@ class Cursor:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
         return False
 
-    def execute(self, query: str, params: tuple[object, ...] | None = None) -> None:
+    def execute(self, query: str, params: tuple[object, ...] | dict[str, object] | None = None) -> None:
         self.calls.append((query, params))
         if self.execute_error is not None:
             raise self.execute_error
@@ -75,9 +76,13 @@ def test_get_cached_pdf_records_the_use_before_reading_the_pdf(
     assert missing is None
     touch, select = cursor.calls[:2]
     assert touch[0].lstrip().startswith("UPDATE documents SET updated_at")
-    assert touch[1] == (b"\x00\xff", CACHE_USE_INTERVAL)
-    assert "SELECT pdf_content" in select[0]
-    assert select[1] == (b"\x00\xff",)
+    assert touch[1] == {
+        "cache_key": b"\x00\xff",
+        "scope": None,
+        "interval": CACHE_USE_INTERVAL,
+    }
+    assert "SELECT c.pdf_content" in select[0]
+    assert select[1] == {"cache_key": b"\x00\xff", "scope": None}
 
 
 def test_get_cached_layout_returns_dict_and_handles_missing_row(
@@ -195,14 +200,14 @@ def test_layout_cache_uses_the_original_key_without_a_scope(
     assert read_back[1] == (b"key",)
 
 
-def test_get_cached_pdf_run_id_returns_the_run_or_none(
+def test_get_cached_pdf_origin_returns_the_run_and_its_source_or_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cursor = _patch_connection(monkeypatch, [(7,), None])
+    cursor = _patch_connection(monkeypatch, [(7, "abcd"), None])
 
-    assert repository.get_cached_pdf_run_id("00ff") == 7
-    assert repository.get_cached_pdf_run_id("00ff") is None
-    assert cursor.calls[0] == (
-        "SELECT run_id FROM text2pdf_cache WHERE cache_key = %s",
-        (b"\x00\xff",),
-    )
+    with use_cache_scope("user-1"):
+        assert repository.get_cached_pdf_origin("00ff") == CachedPdfOrigin(7, "abcd")
+    assert repository.get_cached_pdf_origin("00ff") is None
+    touch, select = cursor.calls[:2]
+    assert touch[0].lstrip().startswith("UPDATE documents SET updated_at")
+    assert select[1] == {"cache_key": b"\x00\xff", "scope": "user-1"}

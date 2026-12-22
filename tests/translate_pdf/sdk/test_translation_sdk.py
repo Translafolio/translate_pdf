@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
@@ -19,7 +20,10 @@ from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
 from translate_pdf.shared.config.database import DatabaseConfig
 from translate_pdf.shared.database.model.constant import CACHE_USE_INTERVAL
-from translate_pdf.shared.database.utils.cache_scope import scope_digest
+from translate_pdf.shared.database.utils.cache_scope import (
+    current_cache_scope,
+    scope_digest,
+)
 from translate_pdf.shared.database.utils.connection_scope import (
     current_connection_provider,
 )
@@ -732,7 +736,9 @@ def _span(source: str, translation: str) -> TranslatedTextMetadata:
     )
 
 
-def _edited_run(selected: tuple[int, ...] | None = (4, 6)) -> RenderedRun:
+def _edited_run(
+    source: bytes, selected: tuple[int, ...] | None = (4, 6)
+) -> RenderedRun:
     """A run that read source pages 4 and 6 as its pages 1 and 2."""
     ocr = replace(
         _ocr(),
@@ -748,11 +754,11 @@ def _edited_run(selected: tuple[int, ...] | None = (4, 6)) -> RenderedRun:
             TranslatedPageMetadata(2, [_span("Yes", "Sí")]),
         ],
     )
-    return RenderedRun(9, RunPageSelection(selected), ocr, translation)
+    return RenderedRun(9, sha256(source).hexdigest(), False, RunPageSelection(selected), ocr, translation)
 
 
 def test_load_text_blocks_by_source_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = _edited_run()
+    run = _edited_run(b"")
     asked: list[tuple[str, int | None]] = []
 
     def load(key: str, page: int | None) -> tuple[RunPageSelection, TranslationMetadata] | None:
@@ -820,7 +826,7 @@ def test_render_pdf_draws_every_page_with_the_edits(
     monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
 ) -> None:
     renderer = _Renderer(b"%PDF-all")
-    selected = _patch_rendering(monkeypatch, _edited_run(), renderer)
+    selected = _patch_rendering(monkeypatch, _edited_run(pdf_content), renderer)
     monkeypatch.setattr(sdk_module, "replace_pages", lambda *args: pytest.fail("Nothing to splice"))
     events: list[RunEvent] = []
 
@@ -851,7 +857,7 @@ def test_render_pdf_splices_chosen_pages_into_the_stored_pdf(
     monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
 ) -> None:
     renderer = _Renderer(b"%PDF-page")
-    _patch_rendering(monkeypatch, _edited_run(), renderer, RenderedPdf(b"%PDF-stored", 2))
+    _patch_rendering(monkeypatch, _edited_run(pdf_content), renderer, RenderedPdf(b"%PDF-stored", 2))
     spliced: list[tuple[bytes, bytes, set[int]]] = []
     monkeypatch.setattr(
         sdk_module,
@@ -874,7 +880,7 @@ def test_render_pdf_splices_into_a_given_pdf_and_redraws_when_not_translating(
     monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
 ) -> None:
     renderer = _Renderer(b"%PDF-page")
-    selected = _patch_rendering(monkeypatch, _edited_run(None), renderer)
+    selected = _patch_rendering(monkeypatch, _edited_run(pdf_content, None), renderer)
     monkeypatch.setattr(
         sdk_module,
         "load_cached_final_pdf",
@@ -893,6 +899,58 @@ def test_render_pdf_splices_into_a_given_pdf_and_redraws_when_not_translating(
     assert renderer.redraw_unchanged == [True]
 
 
+def test_render_pdf_edits_the_plain_text_of_a_document(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    run = _edited_run(pdf_content, None)
+    marked = replace(
+        run.translation,
+        data=[
+            TranslatedPageMetadata(1, [_span("H<sub>2</sub>O", "Agua H<sub>2</sub>O")]),
+            run.translation.data[1],
+        ],
+    )
+    renderer = _Renderer(b"%PDF")
+    _patch_rendering(monkeypatch, replace(run, has_marks=True, translation=marked), renderer)
+
+    _sdk().render_pdf(pdf_content, "key", [TextEdit(1, 0, "H2O", "El agua H2O")])
+
+    drawn = renderer.translations[0].data[0].text[0].translation.translation
+    assert drawn == "El agua H<sub>2</sub>O"
+
+
+def test_stored_pdfs_are_read_with_the_scope_of_the_client(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    scopes: list[str | None] = []
+
+    def missing(*args: object) -> None:
+        scopes.append(current_cache_scope())
+
+    for name in ("load_cached_final_pdf", "load_rendered_translation", "load_rendered_run"):
+        monkeypatch.setattr(sdk_module, name, missing)
+
+    for client in (_sdk(SdkConfig(cache_scope="user-1")), _sdk()):
+        assert client.load_pdf("key") is None
+        assert client.load_text_blocks("key") is None
+        with pytest.raises(LookupError):
+            client.render_pdf(pdf_content, "key")
+
+    assert scopes == ["user-1"] * 3 + [None] * 3
+
+
+def test_render_pdf_refuses_another_source_pdf(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    renderer = _Renderer(b"%PDF")
+    _patch_rendering(monkeypatch, _edited_run(b"another PDF"), renderer)
+
+    with pytest.raises(ValueError, match="not the one that was translated"):
+        _sdk().render_pdf(pdf_content, "key")
+
+    assert renderer.translations == []
+
+
 def test_render_pdf_without_a_stored_pdf(
     monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
 ) -> None:
@@ -900,7 +958,7 @@ def test_render_pdf_without_a_stored_pdf(
     with pytest.raises(LookupError):
         _sdk().render_pdf(pdf_content, "key")
 
-    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF"), None)
+    _patch_rendering(monkeypatch, _edited_run(pdf_content), _Renderer(b"%PDF"), None)
     with pytest.raises(LookupError):
         _sdk().render_pdf(pdf_content, "key", pages=[4])
 
@@ -923,7 +981,7 @@ def test_render_pdf_refuses_unknown_blocks_and_pages(
     message: str,
 ) -> None:
     renderer = _Renderer(b"%PDF")
-    _patch_rendering(monkeypatch, _edited_run(), renderer, RenderedPdf(b"%PDF", 2))
+    _patch_rendering(monkeypatch, _edited_run(pdf_content), renderer, RenderedPdf(b"%PDF", 2))
 
     with pytest.raises(ValueError, match=message):
         _sdk().render_pdf(pdf_content, "key", edits, pages=pages)
@@ -954,7 +1012,7 @@ def test_render_pdf_reports_a_failed_rendering(
     error: Exception,
     error_type: str,
 ) -> None:
-    _patch_rendering(monkeypatch, _edited_run(), _Renderer(b"%PDF", error))
+    _patch_rendering(monkeypatch, _edited_run(pdf_content), _Renderer(b"%PDF", error))
     events: list[RunEvent] = []
 
     with pytest.raises(RuntimeError):

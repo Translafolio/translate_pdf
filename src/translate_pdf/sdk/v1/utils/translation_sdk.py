@@ -27,6 +27,7 @@ from translate_pdf.shared.database.utils.connection_provider import (
     as_connection_provider,
 )
 from translate_pdf.shared.database.utils.connection_scope import use_connection_provider
+from translate_pdf.shared.database.utils.document_repository import sha256_file
 from translate_pdf.shared.database.utils.glossary_repository import (
     list_glossary_entries,
     load_glossary_source_terms,
@@ -42,6 +43,7 @@ from translate_pdf.shared.database.utils.series_repository import (
     save_series as store_series,
 )
 from translate_pdf.shared.database.utils.text2pdf_repository import save_cached_pdf
+from translate_pdf.shared.document.utils.text_markup import plain_text
 from translate_pdf.shared.file_context.model.file_context import FileContext
 from translate_pdf.shared.glossary.model.glossary_entry import GlossaryEntry
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
@@ -81,6 +83,7 @@ from translate_pdf.shared.series.utils.series_resolution import (
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.rendered_run import RenderedRun
 from translate_pdf.text2pdf.text2pdf import run_text2pdf_step
+from translate_pdf.text2pdf.utils.edited_marks import restore_marks
 from translate_pdf.text2pdf.utils.error_details import describe_text2pdf_error
 from translate_pdf.text2pdf.utils.final_pdf_cache import (
     build_final_pdf_cache_settings,
@@ -370,7 +373,10 @@ class TranslationSDK:
         Args:
             cache_key: The ``cache_key`` of an earlier ``TranslationResult``.
         """
-        with use_connection_provider(self._connection_provider):
+        with (
+            use_connection_provider(self._connection_provider),
+            use_cache_scope(self._config.cache_scope),
+        ):
             cached = load_cached_final_pdf(cache_key)
         return None if cached is None else cached.content
 
@@ -379,7 +385,8 @@ class TranslationSDK:
     ) -> tuple[TextBlock, ...] | None:
         """Return the text blocks a stored PDF shows, in page and reading order.
 
-        A rerun with ``no_cache`` stores its PDF under the same key, and from then on
+        A client with a ``cache_scope`` only finds the PDFs of that scope. One without
+        finds those of every scope, so check first whose PDF it is. A rerun with ``no_cache`` stores its PDF under the same key, and from then on
         its blocks are returned.
 
         Args:
@@ -391,7 +398,10 @@ class TranslationSDK:
         Returns:
             The blocks, or None when no PDF is stored under the key.
         """
-        with use_connection_provider(self._connection_provider):
+        with (
+            use_connection_provider(self._connection_provider),
+            use_cache_scope(self._config.cache_scope),
+        ):
             stored = load_rendered_translation(cache_key, page)
         if stored is None:
             return None
@@ -424,8 +434,10 @@ class TranslationSDK:
     ) -> RenderedPdf:
         """Render a stored translation again, with some blocks' text replaced.
 
-        Nothing is stored: neither the edits nor the PDF, so the cached PDF and
-        later runs keep the machine translation. The rendering settings, model and
+        Neither the edits nor the PDF are stored, so the cached PDF and later runs
+        keep the machine translation. The positions that a layout model chooses are
+        cached, as in any run. A client with a ``cache_scope`` only finds the PDFs of that
+        scope; one without finds those of every scope. The rendering settings, model and
         cache scope come from this client's config, so pass the run's own. The
         pages that the run translated are selected from ``source_pdf`` again.
 
@@ -448,15 +460,19 @@ class TranslationSDK:
 
         Raises:
             LookupError: If no PDF is stored under the key.
-            ValueError: If a page was not translated by the run, an edit names a
-                block that does not exist or whose source text differs, or
-                ``base_pdf`` has another number of pages.
+            ValueError: If ``source_pdf`` is not the PDF that was translated, a page
+                was not translated by the run, an edit names a block that does not
+                exist or whose source text differs, or ``base_pdf`` has another
+                number of pages.
         """
         with TemporaryDirectory(prefix="translate-pdf-sdk-") as temporary_directory:
             workspace = Path(temporary_directory)
             input_path = self._prepare_input(source_pdf, workspace, file_name)
             validate_pdf(input_path)
-            with use_connection_provider(self._connection_provider):
+            with (
+                use_connection_provider(self._connection_provider),
+                use_cache_scope(self._config.cache_scope),
+            ):
                 run = load_rendered_run(cache_key)
                 if run is None:
                     raise LookupError("No PDF is stored under this cache key")
@@ -471,6 +487,8 @@ class TranslationSDK:
                     input_path, selected_pages, workspace / "selected"
                 )
                 validate_pdf(input_path)
+            if sha256_file(input_path).hex() != run.source_sha256:
+                raise ValueError("The source PDF is not the one that was translated")
             translation = apply_text_edits(run.translation, _edits_by_span(run, edits))
             ocr = run.ocr
             step_pages = _step_pages(run, pages)
@@ -547,6 +565,10 @@ class TranslationSDK:
     ) -> tuple[SeriesEntry, ...]:
         """Return a page of the registered series, by title.
 
+        Series are shared by everyone who uses the database, whatever their
+        ``cache_scope``. Don't show them to users who must not see the titles that
+        others registered.
+
         Args:
             search: Text that the title or an alias must contain, in any case.
             limit: Most series to return.
@@ -563,6 +585,9 @@ class TranslationSDK:
         self, series: str, search: str | None = None, limit: int = 50, offset: int = 0
     ) -> tuple[GlossaryEntry, ...] | None:
         """Return a page of the terms of a series, or None for an unknown series.
+
+        Like series, terms are shared by everyone who uses the database, whatever
+        their ``cache_scope``.
 
         Args:
             series: Series title or alias.
@@ -783,7 +808,7 @@ def _edits_by_span(
             text differs, as after a rerun with ``no_cache`` that read it otherwise.
     """
     spans = {
-        (page.page, index): span.translation.source_text
+        (page.page, index): span.translation
         for page in run.translation.data
         for index, span in enumerate(page.text)
     }
@@ -791,11 +816,19 @@ def _edits_by_span(
     for edit in edits:
         step_page = run.step_page(edit.page)
         key = (step_page or 0, edit.index)
-        if step_page is None or spans.get(key) != edit.source_text:
+        stored = spans.get(key)
+        source_text = None if stored is None else stored.source_text
+        if source_text is not None and run.has_marks:
+            source_text = plain_text(source_text)
+        if stored is None or source_text != edit.source_text:
             raise ValueError(
                 f"An edit names a block that does not exist on page {edit.page}"
             )
-        found[key] = edit.translation
+        found[key] = (
+            restore_marks(stored.translation, edit.translation)
+            if run.has_marks
+            else edit.translation
+        )
     return found
 
 

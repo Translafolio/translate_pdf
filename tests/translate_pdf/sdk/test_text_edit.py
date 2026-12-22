@@ -26,6 +26,7 @@ def test_text_edit_keeps_line_breaks() -> None:
         ((1, 0, None, "b"), TypeError, "source_text must be a string"),
         ((1, 0, "a", None), TypeError, "translation must be a string"),
         ((1, 0, "a", " \n"), ValueError, "translation must not be blank"),
+        ((1, 0, "a", "b" * 20_001), ValueError, "at most 20000 characters"),
     ],
 )
 def test_text_edit_refuses_invalid_values(

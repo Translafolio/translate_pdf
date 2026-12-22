@@ -22,7 +22,7 @@ def _translation(*pages: int) -> TranslationMetadata:
 
 def test_step_page_only_of_translated_pages() -> None:
     ocr = Ocr2PdfMetadata(1, 2, "fake", 0.0, True, False, "OK", [], [], empty_token_usage(), [])
-    run = RenderedRun(7, RunPageSelection((4, 6, 8)), ocr, _translation(1, 3))
+    run = RenderedRun(7, "ab", False, RunPageSelection((4, 6, 8)), ocr, _translation(1, 3))
 
     assert run.step_page(4) == 1
     assert run.step_page(8) == 3

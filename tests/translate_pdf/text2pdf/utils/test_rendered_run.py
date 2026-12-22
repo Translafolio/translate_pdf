@@ -1,5 +1,6 @@
 import pytest
 
+from translate_pdf.shared.database.model.cached_pdf_origin import CachedPdfOrigin
 from translate_pdf.text2pdf.model.run_page_selection import RunPageSelection
 from translate_pdf.text2pdf.utils import rendered_run as module
 from translate_pdf.text2pdf.utils.rendered_run import (
@@ -14,7 +15,11 @@ def _stored(
     app_config: dict[str, object] | None = None,
 ) -> list[tuple[object, ...]]:
     reads: list[tuple[object, ...]] = []
-    monkeypatch.setattr(module, "get_cached_pdf_run_id", lambda key: run_id)
+    monkeypatch.setattr(
+        module,
+        "get_cached_pdf_origin",
+        lambda key: None if run_id is None else CachedPdfOrigin(run_id, "abcd"),
+    )
     monkeypatch.setattr(
         module,
         "get_processing_run_app_config",
@@ -49,6 +54,8 @@ def test_load_rendered_run_reads_both_steps_and_the_pages(monkeypatch: pytest.Mo
 
     assert run is not None
     assert run.run_id == 7
+    assert run.source_sha256 == "abcd"
+    assert not run.has_marks
     assert run.pages == RunPageSelection((2, 5))
     assert run.ocr == ("ocr", {"step": "ocr2pdf"}, 7)
     assert run.translation == ("translation", {"step": "translation"})
@@ -94,3 +101,19 @@ def test_invalid_stored_settings(
 
     with pytest.raises(TypeError, match=message):
         load_rendered_translation("ab")
+
+
+def test_texts_of_a_document_have_their_marks_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stored(monkeypatch, 7, {"document": {"pages": None, "type": "document"}})
+    monkeypatch.setattr(module, "remove_marks", lambda translation: ("plain", translation))
+
+    run = load_rendered_run("ab")
+    stored = load_rendered_translation("ab")
+
+    assert run is not None
+    assert run.has_marks
+    assert run.translation == ("translation", {"step": "translation"})
+    assert stored == (
+        RunPageSelection(None),
+        ("plain", ("translation", {"step": "translation"})),
+    )

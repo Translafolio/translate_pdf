@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from .constant import TEXT_EDIT_MAX_LENGTH
+
 
 @dataclass(frozen=True)
 class TextEdit:
@@ -10,9 +12,12 @@ class TextEdit:
     Attributes:
         page: The block's 1-based page of the source PDF.
         index: The block's 0-based position on the page.
-        source_text: The block's text as read, which must still match.
-        translation: The text to draw. It is plain text: line breaks are kept,
-            and bold, italic and alignment follow the source lettering.
+        source_text: The ``source_text`` of its ``TextBlock``, which must still match.
+        translation: The text to draw, of at most 20,000 characters. It is plain
+            text: line breaks are kept, and bold, italic and alignment follow the
+            source lettering. In a ``DOCUMENT``, formulas and styled words that the
+            edit leaves unchanged stay as printed, and ``<b>``, ``<i>``, ``<sub>``
+            and ``<sup>`` style the text up to their closing tag.
     """
 
     page: int
@@ -36,3 +41,7 @@ class TextEdit:
             raise TypeError("translation must be a string")
         if not self.translation.strip():
             raise ValueError("translation must not be blank")
+        if len(self.translation) > TEXT_EDIT_MAX_LENGTH:
+            raise ValueError(
+                f"translation must be at most {TEXT_EDIT_MAX_LENGTH} characters"
+            )

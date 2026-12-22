@@ -3,35 +3,29 @@ import json
 from typing import cast
 
 from psycopg2.errors import UndefinedTable
+from psycopg2.extensions import cursor as PgCursor
 
 from ...config.database import open_connection
 from ..model.cached_pdf import CachedPdf
+from ..model.cached_pdf_origin import CachedPdfOrigin
 from ..model.constant import CACHE_USE_INTERVAL
 from .cache_scope import current_cache_scope, scope_digest
 
 
 def get_cached_pdf(cache_key: str) -> CachedPdf | None:
+    """Return a stored PDF, or None when the active scope has none under the key."""
     with open_connection() as connection, connection.cursor() as cursor:
-        # Record the use, at most once a day. Doing it first keeps the PDF from being
-        # deleted as unused while it is read.
+        _record_pdf_use(cursor, cache_key)
         cursor.execute(
             """
-            UPDATE documents SET updated_at = CURRENT_TIMESTAMP
-            WHERE id = (
-                SELECT r.document_id
-                FROM text2pdf_cache c JOIN processing_runs r ON r.id = c.run_id
-                WHERE c.cache_key = %s
-            )
-              AND updated_at < CURRENT_TIMESTAMP - %s
+            SELECT c.pdf_content, c.pdf_sha256, c.page_count
+            FROM text2pdf_cache AS c
+            JOIN processing_runs AS r ON r.id = c.run_id
+            JOIN documents AS d ON d.id = r.document_id
+            WHERE c.cache_key = %(cache_key)s
+              AND (%(scope)s::text IS NULL OR d.cache_scope = %(scope)s)
             """,
-            (bytes.fromhex(cache_key), CACHE_USE_INTERVAL),
-        )
-        cursor.execute(
-            """
-            SELECT pdf_content, pdf_sha256, page_count
-            FROM text2pdf_cache WHERE cache_key = %s
-            """,
-            (bytes.fromhex(cache_key),),
+            _cached_pdf_parameters(cache_key),
         )
         row = cursor.fetchone()
         if row is None:
@@ -41,15 +35,52 @@ def get_cached_pdf(cache_key: str) -> CachedPdf | None:
         )
 
 
-def get_cached_pdf_run_id(cache_key: str) -> int | None:
-    """Return the processing run that rendered a stored PDF, or None without one."""
+def get_cached_pdf_origin(cache_key: str) -> CachedPdfOrigin | None:
+    """Return what a stored PDF of the active scope was rendered from, or None."""
     with open_connection() as connection, connection.cursor() as cursor:
+        _record_pdf_use(cursor, cache_key)
         cursor.execute(
-            "SELECT run_id FROM text2pdf_cache WHERE cache_key = %s",
-            (bytes.fromhex(cache_key),),
+            """
+            SELECT c.run_id, c.settings ->> 'source'
+            FROM text2pdf_cache AS c
+            JOIN processing_runs AS r ON r.id = c.run_id
+            JOIN documents AS d ON d.id = r.document_id
+            WHERE c.cache_key = %(cache_key)s
+              AND (%(scope)s::text IS NULL OR d.cache_scope = %(scope)s)
+            """,
+            _cached_pdf_parameters(cache_key),
         )
         row = cursor.fetchone()
-    return None if row is None else int(row[0])
+    if row is None:
+        return None
+    return CachedPdfOrigin(run_id=int(row[0]), source_sha256=str(row[1]))
+
+
+def _record_pdf_use(cursor: PgCursor, cache_key: str) -> None:
+    """Record the use of a stored PDF, at most once a day.
+
+    Doing it first keeps the PDF from being deleted as unused while it is read.
+    """
+    cursor.execute(
+        """
+        UPDATE documents SET updated_at = CURRENT_TIMESTAMP
+        WHERE id = (
+            SELECT d.id
+            FROM text2pdf_cache AS c
+            JOIN processing_runs AS r ON r.id = c.run_id
+            JOIN documents AS d ON d.id = r.document_id
+            WHERE c.cache_key = %(cache_key)s
+              AND (%(scope)s::text IS NULL OR d.cache_scope = %(scope)s)
+        )
+          AND updated_at < CURRENT_TIMESTAMP - %(interval)s
+        """,
+        {**_cached_pdf_parameters(cache_key), "interval": CACHE_USE_INTERVAL},
+    )
+
+
+def _cached_pdf_parameters(cache_key: str) -> dict[str, object]:
+    """Without a scope, the caller is trusted with the PDFs of every scope."""
+    return {"cache_key": bytes.fromhex(cache_key), "scope": current_cache_scope()}
 
 
 def save_cached_pdf(

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from ...ocr2pdf.model.metadata import Ocr2PdfMetadata
+from ...shared.document.utils.text_markup import plain_text
 from ...translate.model.metadata import TranslatedPageMetadata, TranslationMetadata
 
 type SpanKey = tuple[int, int]
@@ -43,6 +44,30 @@ def apply_text_edits(
                         ),
                     )
                     for index, span in enumerate(page.text)
+                ],
+            )
+            for page in translation.data
+        ],
+    )
+
+
+def remove_marks(translation: TranslationMetadata) -> TranslationMetadata:
+    """Return the translation with its texts as they read on the page."""
+    return replace(
+        translation,
+        data=[
+            TranslatedPageMetadata(
+                page=page.page,
+                text=[
+                    replace(
+                        span,
+                        translation=replace(
+                            span.translation,
+                            source_text=plain_text(span.translation.source_text),
+                            translation=plain_text(span.translation.translation),
+                        ),
+                    )
+                    for span in page.text
                 ],
             )
             for page in translation.data

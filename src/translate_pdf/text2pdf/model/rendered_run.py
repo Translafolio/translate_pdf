@@ -7,9 +7,15 @@ from .run_page_selection import RunPageSelection
 
 @dataclass(frozen=True)
 class RenderedRun:
-    """What a stored final PDF was rendered from."""
+    """What a stored final PDF was rendered from.
+
+    ``source_sha256`` is of the PDF that the steps read, with only the selected pages.
+    ``has_marks`` tells that styles and formulas are marked in the text.
+    """
 
     run_id: int
+    source_sha256: str
+    has_marks: bool
     pages: RunPageSelection
     ocr: Ocr2PdfMetadata
     translation: TranslationMetadata
