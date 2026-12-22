@@ -10,7 +10,7 @@ authors = [
 ]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "litellm==1.113.3",
+    "litellm==1.114.2",
     "psycopg2>=2.9.13",
     "pymupdf>=2.0",
     "pymupdf4llm==2.2",
