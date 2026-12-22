@@ -362,8 +362,8 @@ MATH_LETTER_FONTS = (
 )
 # Text to copy. Engines that find no blocks return printed lines, which are put
 # together again by where they stand. All are multiples of the font size.
-# A thicker box holds several lines.
-COPIED_LINE_MAXIMUM_THICKNESS_RATIO = 1.8
+# A thicker box holds several lines. Fonts of symbols report tall boxes.
+COPIED_LINE_MAXIMUM_THICKNESS_RATIO = 2.2
 # Lines, or columns of vertical text, that start farther apart are separate blocks.
 COPIED_LINE_MAXIMUM_PITCH_RATIO = 1.8
 # Lines whose smaller size is less than this share of the other are separate blocks.

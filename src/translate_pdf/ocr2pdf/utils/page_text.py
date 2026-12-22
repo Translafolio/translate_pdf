@@ -1,5 +1,7 @@
 """Write the text blocks of a page as plain text that a person can copy."""
 
+from dataclasses import replace
+
 from ...shared.document.utils.text_markup import plain_text
 from ..model.constant import (
     COPIED_LINE_MAXIMUM_PITCH_RATIO,
@@ -8,7 +10,12 @@ from ..model.constant import (
     DOCUMENT_REGION_KINDS,
     LINE_SPAN_MAXIMUM_GAP_RATIO,
 )
-from ..model.metadata import PageMetadata, TextMetadata, TextSpan
+from ..model.metadata import (
+    BoundingBox,
+    PageMetadata,
+    TextMetadata,
+    TextSpan,
+)
 from ..model.text_region_kind import TextRegionKind
 from .metadata import extract_text_metadata
 from .paragraphs import has_wide_characters
@@ -17,6 +24,8 @@ from .vertical_text import is_vertical_page, read_vertical_page
 _BLOCK_BREAK = "\n\n"
 _LINE_BREAK = "\n"
 _CELL_BREAK = "\t"
+_WORD_BREAK = " "
+_ROW_SEPARATORS = frozenset({_CELL_BREAK, _WORD_BREAK})
 # Text that is already printed as it reads. It may hold tags of its own, as in a listing.
 _UNMARKED_KINDS = frozenset({TextRegionKind.CODE, TextRegionKind.FORMULA})
 # Blocks that hold one cell or label each.
@@ -43,7 +52,10 @@ def build_plain_page_text(page: PageMetadata) -> str:
         if not content:
             continue
         if previous is not None:
-            text += _separator(previous, span)
+            separator = _separator(previous, span)
+            text += separator
+            if separator in _ROW_SEPARATORS:
+                span = _join_row(previous, span)
         text += content
         previous = span
     return text
@@ -111,7 +123,7 @@ def _separator(previous: TextMetadata, span: TextMetadata) -> str:
     if _is_same_row(previous, span, size):
         gap = span.bounding_box.x - _right(previous)
         divided = kind in _CELL_KINDS or gap > size * LINE_SPAN_MAXIMUM_GAP_RATIO
-        return _CELL_BREAK if divided else " "
+        return _CELL_BREAK if divided else _WORD_BREAK
     if kind in _LINED_KINDS:
         return _LINE_BREAK
     if _is_next_line(previous, span, size) or _is_next_column(previous, span, size):
@@ -119,12 +131,20 @@ def _separator(previous: TextMetadata, span: TextMetadata) -> str:
     return _BLOCK_BREAK
 
 
+def _join_row(previous: TextMetadata, span: TextMetadata) -> TextMetadata:
+    """Return a part of a printed line with the box of all of it up to there."""
+    first, second = previous.bounding_box, span.bounding_box
+    x, y = min(first.x, second.x), min(first.y, second.y)
+    bottom = max(first.y + first.height, second.y + second.height)
+    right = max(_right(previous), _right(span))
+    return replace(span, bounding_box=BoundingBox(x, y, right - x, bottom - y))
+
+
 def _is_same_row(previous: TextMetadata, span: TextMetadata, size: float) -> bool:
     first, second = previous.bounding_box, span.bounding_box
-    offset = second.y + second.height / 2 - first.y - first.height / 2
     return (
         max(first.height, second.height) <= size * COPIED_LINE_MAXIMUM_THICKNESS_RATIO
-        and abs(offset) <= size / 2
+        and abs(_center_y(span) - _center_y(previous)) <= size / 2
         and second.x >= _right(previous) - size / 2
     )
 
@@ -135,7 +155,8 @@ def _is_next_line(previous: TextMetadata, span: TextMetadata, size: float) -> bo
         max(first.height, second.height) <= size * COPIED_LINE_MAXIMUM_THICKNESS_RATIO
         and min(_font_size(previous), _font_size(span))
         >= size * COPIED_LINE_MINIMUM_SIZE_RATIO
-        and 0 < second.y - first.y <= size * COPIED_LINE_MAXIMUM_PITCH_RATIO
+        and 0 < _center_y(span) - _center_y(previous)
+        <= size * COPIED_LINE_MAXIMUM_PITCH_RATIO
         and first.x < _right(span)
         and second.x < _right(previous)
     )
@@ -155,6 +176,10 @@ def _is_next_column(previous: TextMetadata, span: TextMetadata, size: float) -> 
 
 def _right(span: TextMetadata) -> float:
     return span.bounding_box.x + span.bounding_box.width
+
+
+def _center_y(span: TextMetadata) -> float:
+    return span.bounding_box.y + span.bounding_box.height / 2
 
 
 def _font_size(span: TextMetadata) -> float:
