@@ -1,3 +1,4 @@
+import zlib
 from io import BytesIO
 from math import hypot
 
@@ -93,8 +94,12 @@ def _is_compressible(document: pymupdf.Document, image: PdfImage) -> bool:
 def _compress_image(
     document: pymupdf.Document, image: PdfImage, quality: ImageQuality
 ) -> None:
+    pymupdf.TOOLS.reset_mupdf_warnings()
     pixmap = pymupdf.Pixmap(document, image.xref)
     if pixmap.alpha or pixmap.n not in (1, 3):
+        return
+    if pymupdf.TOOLS.mupdf_warnings():
+        # Parts of the picture are missing here, though another program may read them.
         return
     picture = Image.frombuffer(
         "L" if pixmap.n == 1 else "RGB",
@@ -117,8 +122,11 @@ def _compress_image(
     with BytesIO() as output:
         picture.save(output, format="JPEG", quality=quality.jpeg_quality)
         content = output.getvalue()
-    stored_size = len(document.xref_stream_raw(image.xref) or b"")
-    if len(content) > stored_size * IMAGE_MAX_COMPRESSED_RATIO:
+    stored = document.xref_stream_raw(image.xref)
+    if not image.filter_name:
+        # Saving the PDF packs such pixels without loss.
+        stored = zlib.compress(stored)
+    if len(content) > len(stored) * IMAGE_MAX_COMPRESSED_RATIO:
         return
     document.update_stream(image.xref, content, compress=0)
     for key, value in (

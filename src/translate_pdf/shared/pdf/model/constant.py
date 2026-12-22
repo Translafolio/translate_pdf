@@ -16,7 +16,8 @@ PDF_GARBAGE_LEVEL = 3
 PDF_COMPRESSED_GARBAGE_LEVEL = 4
 # Compression only touches 8-bit gray and RGB pictures. Others (1-bit scans, palettes,
 # spot colours, CMYK) can't be stored as JPEG without visible damage.
-COMPRESSIBLE_IMAGE_FILTERS = ("DCTDecode", "FlateDecode")
+# An empty filter means that the pixels are stored as they are.
+COMPRESSIBLE_IMAGE_FILTERS = ("", "DCTDecode", "FlateDecode")
 COMPRESSIBLE_IMAGE_COLOR_SPACES = (
     "CalGray",
     "CalRGB",
