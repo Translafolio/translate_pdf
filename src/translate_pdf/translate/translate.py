@@ -696,7 +696,7 @@ def _run_translate_step(
     )
     cached_pages = 0
     translated_pages = 0
-    step_progress = StepProgress(run_id, RunStep.TRANSLATION)
+    step_progress = StepProgress(run_id, RunStep.TRANSLATION, token_usage)
     step_progress.start(len(ocr_step.data))
     try:
         page_sources = get_translation_page_sources(ocr_step.document_id)

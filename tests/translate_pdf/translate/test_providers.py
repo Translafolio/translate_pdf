@@ -19,6 +19,7 @@ from translate_pdf.ocr2pdf.providers.rapidocr.rapidocr_provider import RapidOCRP
 from translate_pdf.ocr2pdf.providers.rapidtess.rapidtess_provider import (
     RapidTessProvider,
 )
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose
 from translate_pdf.translate.model.translation_provider_config import (
     TranslationProviderConfig,
 )
@@ -106,7 +107,7 @@ def test_litellm_translation_provider_properties_identity_and_responses(
     complete_calls: list[tuple[object, ...]] = []
 
     def respond(*args: object, **kwargs: object) -> object:
-        complete_calls.append(args)
+        complete_calls.append((*args, kwargs["purpose"]))
         return SimpleNamespace(
             choices=[
                 SimpleNamespace(
@@ -118,7 +119,7 @@ def test_litellm_translation_provider_properties_identity_and_responses(
 
     monkeypatch.setattr("translate_pdf.translate.providers.litellm.litellm_translation_provider.complete", respond)
     assert provider.translate_batch(3, {0: "hello"}, "translate") == {0: "bonjour"}
-    assert complete_calls
+    assert complete_calls[0][-1] is LlmPurpose.TRANSLATION
 
     for choice, message, reason in (
         ([], None, "empty model response"),

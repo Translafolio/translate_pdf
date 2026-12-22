@@ -15,7 +15,6 @@ from litellm.exceptions import APIError
 
 from ...shared.litellm.utils.token_usage import (
     TokenUsageCollector,
-    empty_token_usage,
     track_token_usage,
 )
 from ...shared.logging.utils.logging_config import configure_logging
@@ -72,9 +71,9 @@ def _extract_batch(page_indices: list[int]) -> PageBatchResult:
                 ValueError,
                 pymupdf.mupdf.FzErrorBase,
             ) as error:
-                return PageBatchResult(pages, token_usage.snapshot(), error)
+                return PageBatchResult(pages, token_usage.by_purpose(), error)
             pages.append(TimedPageResult(result, perf_counter() - started_at))
-    return PageBatchResult(pages, token_usage=token_usage.snapshot())
+    return PageBatchResult(pages, token_usage=token_usage.by_purpose())
 
 
 def extract_parallel_pages(
@@ -193,9 +192,9 @@ def _collect_completed_batches(
             ValueError,
             pymupdf.mupdf.FzErrorBase,
         ) as error:
-            result = PageBatchResult([], empty_token_usage(), error)
+            result = PageBatchResult([], {}, error)
         if token_usage_collector is not None:
-            token_usage_collector.add(result.token_usage)
+            token_usage_collector.add_all(result.token_usage)
         ready[batch_index] = result
         if result.error is not None:
             failure_batch = (

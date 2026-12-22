@@ -11,6 +11,7 @@ from translate_pdf.shared.database.utils.cache_scope import (
     use_cache_scope,
 )
 from translate_pdf.shared.series.model.series import Series
+from translate_pdf.shared.series.model.series_entry import SeriesEntry
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
 
@@ -25,7 +26,7 @@ class Cursor:
         self.ones = list(ones)
         self.many = many
         self.rowcount = rowcount
-        self.calls: list[tuple[str, tuple[object, ...] | None]] = []
+        self.calls: list[tuple[str, object]] = []
 
     def __enter__(self) -> Self:
         return self
@@ -33,7 +34,7 @@ class Cursor:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
         return False
 
-    def execute(self, query: str, params: tuple[object, ...] | None = None) -> None:
+    def execute(self, query: str, params: object = None) -> None:
         self.calls.append((query, params))
 
     def fetchone(self) -> tuple[object, ...] | None:
@@ -75,6 +76,18 @@ def test_list_series_reads_titles_and_aliases(monkeypatch: pytest.MonkeyPatch) -
         Series(2, "Kaiju No. 8"),
     ]
     assert Series(1, "One Piece", ("ワンピース",)).names == ("One Piece", "ワンピース")
+
+
+@pytest.mark.parametrize("search", [None, "piece"])
+def test_list_series_entries(monkeypatch: pytest.MonkeyPatch, search: str | None) -> None:
+    cursor = Cursor(many=[("One Piece", ["ワンピース"], 3), ("Kaiju No. 8", [], 0)])
+    _patch_connection(monkeypatch, cursor)
+
+    assert repository.list_series_entries(search, 20, 40) == [
+        SeriesEntry("One Piece", ("ワンピース",), 3),
+        SeriesEntry("Kaiju No. 8", (), 0),
+    ]
+    assert cursor.calls[0][1] == {"search": search or "", "limit": 20, "offset": 40}
 
 
 def test_save_series_cleans_names_and_skips_duplicate_aliases(

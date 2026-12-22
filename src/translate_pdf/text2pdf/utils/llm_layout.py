@@ -14,6 +14,7 @@ from ...shared.document.model.document_type import DocumentType
 from ...shared.image.model.constant import LLM_IMAGE_SETTINGS
 from ...shared.image.utils.llm_image import llm_image_part, render_llm_page_image
 from ...shared.litellm.model.llm_config import LlmConfig
+from ...shared.litellm.model.llm_usage import LlmPurpose
 from ...shared.litellm.utils.completion import complete
 from ...shared.litellm.utils.payload import compact_json
 from ...translate.model.metadata import TranslatedPageMetadata
@@ -217,6 +218,7 @@ def _request_layout_placements(
             ],
             schema,
             disable_thinking=True,
+            purpose=LlmPurpose.LAYOUT,
         )
         if response.choices and response.choices[0].finish_reason in {
             "length",

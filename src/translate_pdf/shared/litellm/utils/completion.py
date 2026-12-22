@@ -6,6 +6,7 @@ from litellm.types.llms.openai import AllMessageValues
 from ..model.completion_options import CompletionOptions
 from ..model.constant import ANTHROPIC_DEFAULT_SAMPLING_MODELS, ANTHROPIC_THINKING_OFF
 from ..model.llm_config import LlmConfig
+from ..model.llm_usage import LlmPurpose
 from .http_client import build_model_client
 from .payload import compact_json
 from .token_usage import CompletionResponse, record_completion_usage
@@ -30,8 +31,12 @@ def complete(
     response_format: dict[str, object],
     *,
     disable_thinking: bool = False,
+    purpose: LlmPurpose | None = None,
 ) -> litellm.ModelResponse:
-    """Make a stateless request, leaving omitted token limits to the provider."""
+    """Make a stateless request, leaving omitted token limits to the provider.
+
+    The tokens it takes are counted under ``purpose``.
+    """
     instruction = schema_instruction(config.model, response_format)
     if instruction:
         messages = [*messages, {"role": "user", "content": instruction}]
@@ -72,7 +77,7 @@ def complete(
     )
     if not isinstance(response, litellm.ModelResponse):
         raise TypeError("The LLM provider returned an unexpected response type")
-    record_completion_usage(cast(CompletionResponse, response).usage)
+    record_completion_usage(cast(CompletionResponse, response).usage, purpose)
     return response
 
 
