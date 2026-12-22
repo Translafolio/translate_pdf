@@ -28,6 +28,7 @@ from translate_pdf.shared.database.utils.connection_provider import (
 )
 from translate_pdf.shared.database.utils.connection_scope import use_connection_provider
 from translate_pdf.shared.database.utils.glossary_repository import (
+    list_glossary_entries,
     load_glossary_source_terms,
     load_glossary_terms,
     save_glossary_term,
@@ -35,12 +36,14 @@ from translate_pdf.shared.database.utils.glossary_repository import (
 from translate_pdf.shared.database.utils.series_repository import (
     assign_document_series,
     list_series,
+    list_series_entries,
 )
 from translate_pdf.shared.database.utils.series_repository import (
     save_series as store_series,
 )
 from translate_pdf.shared.database.utils.text2pdf_repository import save_cached_pdf
 from translate_pdf.shared.file_context.model.file_context import FileContext
+from translate_pdf.shared.glossary.model.glossary_entry import GlossaryEntry
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.glossary.utils.glossary_prompt import (
@@ -68,6 +71,7 @@ from translate_pdf.shared.progress.utils.run_progress import (
     report_event,
     use_event_listener,
 )
+from translate_pdf.shared.series.model.series_entry import SeriesEntry
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.utils.series_match import find_series_by_name
 from translate_pdf.shared.series.utils.series_resolution import (
@@ -538,6 +542,44 @@ class TranslationSDK:
         with use_connection_provider(self._connection_provider):
             return delete_unused_results(unused_for)
 
+    def list_series(
+        self, search: str | None = None, limit: int = 50, offset: int = 0
+    ) -> tuple[SeriesEntry, ...]:
+        """Return a page of the registered series, by title.
+
+        Args:
+            search: Text that the title or an alias must contain, in any case.
+            limit: Most series to return.
+            offset: How many series to skip.
+
+        Raises:
+            ValueError: If the limit is below 1 or the offset is negative.
+        """
+        _check_page(limit, offset)
+        with use_connection_provider(self._connection_provider):
+            return tuple(list_series_entries(search, limit, offset))
+
+    def list_glossary_terms(
+        self, series: str, search: str | None = None, limit: int = 50, offset: int = 0
+    ) -> tuple[GlossaryEntry, ...] | None:
+        """Return a page of the terms of a series, or None for an unknown series.
+
+        Args:
+            series: Series title or alias.
+            search: Text that the term or a translation must contain, in any case.
+            limit: Most terms to return.
+            offset: How many terms to skip.
+
+        Raises:
+            ValueError: If the limit is below 1 or the offset is negative.
+        """
+        _check_page(limit, offset)
+        with use_connection_provider(self._connection_provider):
+            stored = find_series_by_name(series, list_series())
+            if stored is None:
+                return None
+            return tuple(list_glossary_entries(stored.id, search, limit, offset))
+
     def save_series(self, title: str, aliases: Sequence[str] = ()) -> None:
         """Register a series, or add alternative titles to a registered one.
 
@@ -698,6 +740,13 @@ class TranslationSDK:
             skip_translation=self._config.skip_translation,
             glossary=glossary,
         )
+
+
+def _check_page(limit: int, offset: int) -> None:
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    if offset < 0:
+        raise ValueError("offset must not be negative")
 
 
 def _with_source_pages(

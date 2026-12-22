@@ -4,9 +4,14 @@ from collections.abc import Mapping
 
 from ...config.database import open_connection
 from ...glossary.model.constant import GLOSSARY_TERM_MAX_LENGTH
+from ...glossary.model.glossary_entry import GlossaryEntry
 from ...glossary.model.glossary_term import GlossaryTerm
 from ...glossary.model.glossary_term_kind import GlossaryTermKind
+from ...language.model.language import Language
 from ...language.utils.language_tag import normalize_source_language
+
+# Source languages are stored casefolded.
+_TAGS_BY_STORED_TAG = {language.value.casefold(): language.value for language in Language}
 
 
 def load_glossary_terms(
@@ -64,6 +69,53 @@ def load_glossary_source_terms(series_id: int, source_language: str) -> tuple[st
             (series_id, normalize_source_language(source_language)),
         )
         return tuple(str(row[0]) for row in cursor.fetchall())
+
+
+def list_glossary_entries(
+    series_id: int, search: str | None, limit: int, offset: int
+) -> list[GlossaryEntry]:
+    """Return a page of the series terms with their translations, by term.
+
+    ``search`` keeps the terms that have it in the term or in a translation.
+    """
+    with open_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT t.source_language, t.source_term, t.term_kind::text,
+                   COALESCE(
+                       jsonb_object_agg(l.language_tag, gt.translation)
+                           FILTER (WHERE l.id IS NOT NULL),
+                       '{}'
+                   )
+            FROM glossary_terms AS t
+            LEFT JOIN glossary_translations AS gt ON gt.term_id = t.id
+            LEFT JOIN languages AS l ON l.id = gt.language_id
+            WHERE t.series_id = %(series_id)s
+            GROUP BY t.id
+            HAVING position(lower(%(search)s) IN lower(t.source_term)) > 0
+                OR bool_or(position(lower(%(search)s) IN lower(gt.translation)) > 0)
+            ORDER BY t.source_term, t.source_language
+            LIMIT %(limit)s OFFSET %(offset)s
+            """,
+            # Every text contains the empty one.
+            {
+                "series_id": series_id,
+                "search": search or "",
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+        return [
+            GlossaryEntry(
+                source_language=_TAGS_BY_STORED_TAG.get(str(tag), str(tag)),
+                source_term=str(term),
+                kind=GlossaryTermKind(str(kind)),
+                translations={
+                    str(language): str(text) for language, text in translations.items()
+                },
+            )
+            for tag, term, kind, translations in cursor.fetchall()
+        ]
 
 
 def save_glossary_term(

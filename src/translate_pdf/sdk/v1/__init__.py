@@ -14,6 +14,7 @@ from translate_pdf.shared.database.model.connection_provider import (
     Psycopg2ConnectionPool,
 )
 from translate_pdf.shared.document.model.document_type import DocumentType
+from translate_pdf.shared.glossary.model.glossary_entry import GlossaryEntry
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
 from translate_pdf.shared.litellm.model.known_model import KnownModel
@@ -47,6 +48,7 @@ from translate_pdf.shared.progress.model.run_event import (
     RunEventListener,
     RunStep,
 )
+from translate_pdf.shared.series.model.series_entry import SeriesEntry
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.text2pdf.model.text2pdf_error import Text2PdfError
@@ -71,6 +73,7 @@ __all__ = [
     "ConnectionProvider",
     "DatabaseConfig",
     "DocumentType",
+    "GlossaryEntry",
     "GlossaryTermKind",
     "ImagePageLayout",
     "ImageValidationError",
@@ -101,6 +104,7 @@ __all__ = [
     "RunEventListener",
     "RunStep",
     "SdkConfig",
+    "SeriesEntry",
     "Text2PdfConfig",
     "Text2PdfError",
     "TextBlock",

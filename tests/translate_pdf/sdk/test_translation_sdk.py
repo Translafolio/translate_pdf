@@ -23,6 +23,7 @@ from translate_pdf.shared.database.utils.cache_scope import scope_digest
 from translate_pdf.shared.database.utils.connection_scope import (
     current_connection_provider,
 )
+from translate_pdf.shared.glossary.model.glossary_entry import GlossaryEntry
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
@@ -38,6 +39,7 @@ from translate_pdf.shared.progress.model.run_event import (
     RunStep,
 )
 from translate_pdf.shared.series.model.series import Series
+from translate_pdf.shared.series.model.series_entry import SeriesEntry
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
@@ -484,6 +486,35 @@ def test_glossaries_are_skipped_without_translation(monkeypatch: pytest.MonkeyPa
     assert client._load_glossary(match) == ()
     assert client._load_glossary(None) == ()
     assert client._load_ocr_terms(None) == ()
+
+
+def test_list_series_and_glossary_terms(monkeypatch: pytest.MonkeyPatch) -> None:
+    series = SeriesEntry("One Piece", ("ワンピース",), 1)
+    term = GlossaryEntry("jpn", "エルバフ", GlossaryTermKind.PLACE, {"spa": "Elbaf"})
+    pages: list[tuple[object, ...]] = []
+    monkeypatch.setattr(sdk_module, "list_series", lambda: [ONE_PIECE])
+    monkeypatch.setattr(
+        sdk_module, "list_series_entries", lambda *args: pages.append(args) or [series]
+    )
+    monkeypatch.setattr(
+        sdk_module, "list_glossary_entries", lambda *args: pages.append(args) or [term]
+    )
+    client = _sdk()
+
+    assert client.list_series("one", 10, 20) == (series,)
+    assert client.list_glossary_terms("one piece", offset=5) == (term,)
+    assert client.list_glossary_terms("Kaiju No. 8") is None
+    assert pages == [("one", 10, 20), (1, None, 50, 5)]
+
+
+@pytest.mark.parametrize(
+    ("limit", "offset", "message"), [(0, 0, "at least 1"), (1, -1, "not be negative")]
+)
+def test_lists_reject_bad_pages(limit: int, offset: int, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _sdk().list_series(limit=limit, offset=offset)
+    with pytest.raises(ValueError, match=message):
+        _sdk().list_glossary_terms("One Piece", limit=limit, offset=offset)
 
 
 def test_save_series_and_glossary_terms(monkeypatch: pytest.MonkeyPatch) -> None:
