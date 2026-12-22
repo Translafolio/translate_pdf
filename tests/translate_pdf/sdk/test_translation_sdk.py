@@ -13,7 +13,7 @@ from translate_pdf.ocr2pdf.model.metadata import (
     TextMetadata,
 )
 from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
-from translate_pdf.sdk.v1 import TextBlock, TextEdit
+from translate_pdf.sdk.v1 import PageText, TextBlock, TextEdit, TextExtraction
 from translate_pdf.sdk.v1.model.sdk_config import SdkConfig
 from translate_pdf.sdk.v1.utils import translation_sdk as sdk_module
 from translate_pdf.sdk.v1.utils.translation_sdk import TranslationSDK
@@ -26,7 +26,11 @@ from translate_pdf.shared.database.utils.connection_scope import (
 from translate_pdf.shared.glossary.model.glossary_term import GlossaryTerm
 from translate_pdf.shared.glossary.model.glossary_term_kind import GlossaryTermKind
 from translate_pdf.shared.language.model.language import Language
-from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
+from translate_pdf.shared.litellm.utils.token_usage import (
+    empty_token_usage,
+    record_completion_usage,
+)
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
 from translate_pdf.shared.progress.model.run_event import (
     RunEvent,
@@ -602,6 +606,95 @@ def test_delete_unused_cache_refuses_a_day_or_less(
     assert deleted == []
 
 
+def _read_run() -> Ocr2PdfMetadata:
+    """The OCR result of a PDF whose second page is empty."""
+    box = BoundingBox(1, 2, 3, 4)
+    lines = [
+        TextMetadata("Hello <b>you</b>", None, "9px", box, TextRegionKind.HEADING),
+        TextMetadata("Bye", None, "9px", box, TextRegionKind.PARAGRAPH),
+    ]
+    return replace(_ocr(), data=[PageMetadata(1, lines), PageMetadata(2, [])])
+
+
+def _patch_ocr_step(
+    monkeypatch: pytest.MonkeyPatch, cached_pages: int | None = 1
+) -> list[tuple[tuple[object, ...], dict[str, object], bytes]]:
+    """Stand in for the OCR step, and fail when anything of a translation runs."""
+    calls: list[tuple[tuple[object, ...], dict[str, object], bytes]] = []
+
+    def run_ocr(*args: object, **kwargs: object) -> Ocr2PdfMetadata:
+        calls.append((args, kwargs, scope_digest(b"digest")))
+        sdk_module.report_event(RunEvent(RunEventKind.PAGE_COMPLETED, page=2))
+        sdk_module.report_event(
+            RunEvent(RunEventKind.STEP_COMPLETED, cached_pages=cached_pages)
+        )
+        return _read_run()
+
+    monkeypatch.setattr(sdk_module.OcrProviderFactory, "create", lambda *args: args)
+    monkeypatch.setattr(sdk_module, "run_ocr2pdf_step", run_ocr)
+    for name in (
+        "load_cached_final_pdf",
+        "save_cached_pdf",
+        "run_translate_step",
+        "run_text2pdf_step",
+        "match_series_from_page_text",
+    ):
+        monkeypatch.setattr(sdk_module, name, lambda *args, **kwargs: pytest.fail("Only OCR runs"))
+    return calls
+
+
+def test_extract_text_returns_every_selected_page_by_its_source_number(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    calls = _patch_ocr_step(monkeypatch)
+    monkeypatch.setattr(sdk_module, "select_pdf_pages", lambda path, *args: path)
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: pytest.fail("No guessing")
+    )
+    events: list[RunEvent] = []
+    config = SdkConfig(pages=(16, 4), cache_scope="user-1", no_cache=True)
+
+    result = _sdk(config).extract_text(pdf_content, file_name="a.pdf", on_event=events.append)
+
+    assert result == TextExtraction((PageText(4, "Hello you\n\nBye"), PageText(16, "")), 1, 1)
+    assert [(event.kind, event.page) for event in events] == [
+        (RunEventKind.PAGE_COMPLETED, 16),
+        (RunEventKind.STEP_COMPLETED, None),
+    ]
+    [(args, kwargs, digest)] = calls
+    assert args[1:] == (config.ocr, (config.ocr_provider, config.ocr.llm_ocr, ()))
+    assert digest != b"digest"
+    assert kwargs["no_cache"] is True
+    assert kwargs["write_artifacts"] is False
+    summary = cast(dict[str, object], kwargs["app_config_summary"])
+    assert summary["document"]["name"] == "a"
+    assert not {"translation", "text2pdf"} & summary.keys()
+
+
+def test_extract_text_reads_with_the_names_of_the_configured_series(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    calls = _patch_ocr_step(monkeypatch, cached_pages=None)
+    match = SeriesMatch(ONE_PIECE, SeriesMatchSource.EXPLICIT, 1.0)
+    titles: list[object] = []
+    assigned: list[tuple[int, SeriesMatch]] = []
+    monkeypatch.setattr(
+        sdk_module, "resolve_document_series", lambda *args: titles.append(args[1]) or match
+    )
+    monkeypatch.setattr(sdk_module, "load_glossary_source_terms", lambda *args: ("エルバフ",))
+    monkeypatch.setattr(
+        sdk_module, "assign_document_series", lambda *args: assigned.append(args)
+    )
+
+    result = _sdk(SdkConfig(series="One Piece")).extract_text(pdf_content)
+
+    assert [page.page for page in result.pages] == [1, 2]
+    assert result.cached_pages == 0
+    assert titles == ["One Piece"]
+    assert assigned == [(2, match)]
+    assert calls[0][1]["glossary_terms"] == ("エルバフ",)
+
+
 def _span(source: str, translation: str) -> TranslatedTextMetadata:
     return TranslatedTextMetadata(
         TextTranslationMetadata(source, translation), None, "9px", BoundingBox(1, 2, 3, 4)
@@ -666,6 +759,7 @@ class _Renderer:
         self.redraw_unchanged.append(config.redraw_unchanged)
         on_page_plan = cast(Callable[[int, object], None], kwargs["on_page_plan"])
         for page in translation.data:
+            record_completion_usage(None, LlmPurpose.LAYOUT)
             on_page_plan(page.page, None)
         if self.failure is not None:
             raise self.failure
@@ -718,6 +812,8 @@ def test_render_pdf_draws_every_page_with_the_edits(
         (RunEventKind.STEP_COMPLETED, None, 2),
     ]
     assert {event.step for event in events} == {RunStep.RENDERING}
+    assert [[used.calls for used in event.token_usage] for event in events] == [[], [1], [2], [2]]
+    assert events[-1].token_usage == (LlmUsage(LlmPurpose.LAYOUT, 0, 0, 2, 0),)
 
 
 def test_render_pdf_splices_chosen_pages_into_the_stored_pdf(

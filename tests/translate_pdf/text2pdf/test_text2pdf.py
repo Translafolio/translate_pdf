@@ -7,7 +7,11 @@ import pytest
 from translate_pdf.ocr2pdf.model.metadata import Ocr2PdfMetadata
 from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
-from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
+from translate_pdf.shared.litellm.utils.token_usage import (
+    empty_token_usage,
+    record_completion_usage,
+)
 from translate_pdf.shared.progress.model.run_event import RunEvent, RunEventKind
 from translate_pdf.shared.progress.utils.run_progress import use_event_listener
 from translate_pdf.text2pdf import text2pdf
@@ -268,6 +272,7 @@ def test_each_rendered_page_is_stored_before_it_is_reported(
         on_page_plan: Callable[[int, dict[str, object]], None],
         **kwargs: object,
     ) -> RenderedPdf:
+        record_completion_usage(None, LlmPurpose.LAYOUT)
         on_page_plan(4, plan)
         return RenderedPdf(b"pdf", 1)
 
@@ -287,3 +292,5 @@ def test_each_rendered_page_is_stored_before_it_is_reported(
         (RunEventKind.STEP_COMPLETED, None),
     ]
     assert plans_stored == [0, 1, 1]
+    used = (LlmUsage(LlmPurpose.LAYOUT, 0, 0, 1, 0),)
+    assert [event.token_usage for event in events] == [(), used, used]

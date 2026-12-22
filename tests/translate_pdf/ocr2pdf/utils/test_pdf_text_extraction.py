@@ -16,7 +16,11 @@ from translate_pdf.ocr2pdf.providers.ocr_provider import OcrProvider
 from translate_pdf.ocr2pdf.providers.page_range_ocr_worker import PageRangeOcrWorker
 from translate_pdf.ocr2pdf.utils import pdf_text_extraction as extraction
 from translate_pdf.shared.database.model.cached_page import CachedPage
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
+from translate_pdf.shared.litellm.utils.token_usage import record_completion_usage
 from translate_pdf.shared.model.page_extraction_method import PageExtractionMethod
+from translate_pdf.shared.progress.model.run_event import RunEvent, RunEventKind
+from translate_pdf.shared.progress.utils.run_progress import use_event_listener
 
 
 class FakeOcrProvider(OcrProvider):
@@ -43,7 +47,9 @@ class FakeOcrProvider(OcrProvider):
         ocr_config: OCRConfig,
         page_numbers: Sequence[int] | None = None,
     ) -> Generator[OcrResult]:
-        yield from self.results
+        for result in self.results:
+            record_completion_usage(None, LlmPurpose.OCR)
+            yield result
         if self.extraction_error is not None:
             raise self.extraction_error
 
@@ -138,6 +144,25 @@ def test_extracts_missing_pages_and_reuses_valid_cached_pages(
     metadata = _run(tmp_path, monkeypatch, provider, cached=cached)
 
     assert metadata.success
+
+
+def test_events_hold_the_tokens_of_the_pages_read_so_far(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = {1: _cached_page(1, "cached", PageExtractionMethod.OCR)}
+    provider = FakeOcrProvider([_result(2, "two"), _result(3, "three")], 3)
+    events: list[RunEvent] = []
+
+    with use_event_listener(events.append):
+        _run(tmp_path, monkeypatch, provider, cached=cached)
+
+    once, twice = (LlmUsage(LlmPurpose.OCR, 0, 0, calls, 0) for calls in (1, 2))
+    assert [(event.kind, event.token_usage) for event in events] == [
+        (RunEventKind.STEP_STARTED, ()),
+        (RunEventKind.PAGE_COMPLETED, (once,)),
+        (RunEventKind.PAGE_COMPLETED, (twice,)),
+        (RunEventKind.STEP_COMPLETED, (twice,)),
+    ]
 
 
 def test_all_pages_can_be_reused_without_ocr_and_exported(

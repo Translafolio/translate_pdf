@@ -1,5 +1,11 @@
 import pytest
 
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
+from translate_pdf.shared.litellm.utils.token_usage import (
+    TokenUsageCollector,
+    record_completion_usage,
+    track_token_usage,
+)
 from translate_pdf.shared.progress.model.run_event import (
     RunEvent,
     RunEventKind,
@@ -79,3 +85,24 @@ def test_events_reach_only_the_listener_of_the_current_context() -> None:
 
     assert inner == [event]
     assert outer == [event]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_step_reports_the_tokens_spent_so_far(failed: bool) -> None:
+    events: list[RunEvent] = []
+    collector = TokenUsageCollector()
+    progress = StepProgress(7, RunStep.OCR, collector)
+
+    with use_event_listener(events.append), track_token_usage(collector):
+        progress.start(2)
+        record_completion_usage(None, LlmPurpose.OCR)
+        progress.complete_page(1)
+        progress.complete_page(2, cached=True)
+        record_completion_usage(None, LlmPurpose.OCR)
+        if failed:
+            progress.fail(ValueError())
+        else:
+            progress.complete()
+
+    once, twice = (LlmUsage(LlmPurpose.OCR, 0, 0, calls, 0) for calls in (1, 2))
+    assert [event.token_usage for event in events] == [(), (once,), (once,), (twice,)]

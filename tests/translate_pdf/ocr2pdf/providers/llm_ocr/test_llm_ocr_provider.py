@@ -25,6 +25,7 @@ from translate_pdf.ocr2pdf.providers.llm_ocr.llm_ocr_provider import (
     _parse_image_response,
 )
 from translate_pdf.shared.document.model.document_type import DocumentType
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose
 
 
 class FakePage:
@@ -324,6 +325,7 @@ def test_image_request_contains_page_prompt_schema_and_image(
     assert content[1]["image_url"]["url"] == "data:image/png;base64,abc"
     assert request["response_format"]["type"] == "json_schema"
     assert request["disable_thinking"] is True
+    assert request["purpose"] is LlmPurpose.OCR
 
 
 def _region(
@@ -428,6 +430,7 @@ def test_read_region_crops_the_page_and_parses_the_reading(
     provider = LlmOcrProvider(LlmOcrConfig(model="model-x"), ["ルフィ"])
     clips: list[pymupdf.Rect] = []
     prompts: list[str] = []
+    purposes: list[object] = []
     monkeypatch.setattr(
         llm_module,
         "render_llm_page_image",
@@ -440,6 +443,7 @@ def test_read_region_crops_the_page_and_parses_the_reading(
         llm_module,
         "complete",
         lambda config, messages, **kwargs: prompts.append(messages[0]["content"][0]["text"])
+        or purposes.append(kwargs["purpose"])
         or next(answers),
     )
 
@@ -447,6 +451,7 @@ def test_read_region_crops_the_page_and_parses_the_reading(
     assert provider._read_region(page, box, "jpn") == "ルフィ"
     assert clips[0] == pymupdf.Rect(135, 0, 200, 125)
     assert "ルフィ" in prompts[0]
+    assert purposes == [LlmPurpose.OCR]
 
     with pytest.raises(LlmOcrResponseError, match="must contain text"):
         provider._read_region(page, box, "jpn", use_hints=False)
