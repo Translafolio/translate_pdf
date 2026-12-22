@@ -14,6 +14,9 @@ PDF_POINTS_PER_INCH = 72
 # PDF tools: saved files share objects and are packed, but keep their contents.
 PDF_GARBAGE_LEVEL = 3
 PDF_COMPRESSED_GARBAGE_LEVEL = 4
+# Kinds of page resources that can hold content of other pages. Color spaces aren't
+# listed, as some apply without being named.
+PDF_DROPPED_RESOURCES = ("Font", "Pattern", "Properties", "XObject")
 # Compression only touches 8-bit gray and RGB pictures. Others (1-bit scans, palettes,
 # spot colours, CMYK) can't be stored as JPEG without visible damage.
 # An empty filter means that the pixels are stored as they are.

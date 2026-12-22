@@ -75,6 +75,69 @@ def test_nothing_of_a_removed_page_stays_in_the_file() -> None:
             assert not _contains(saved, "VALUE2")
 
 
+def test_pictures_of_a_removed_page_leave_a_shared_list() -> None:
+    with _document(2) as document:
+        pictures = [document.get_new_xref() for _ in range(2)]
+        for number, picture in enumerate(pictures, start=1):
+            document.update_object(
+                picture,
+                "<</Type/XObject/Subtype/Image/Width 8/Height 1/BitsPerComponent 8"
+                "/ColorSpace/DeviceGray>>",
+            )
+            document.update_stream(picture, f"PICTURE{number}".encode())
+        shared = document.get_new_xref()
+        document.update_object(
+            shared, f"<</XObject<</P1 {pictures[0]} 0 R/P2 {pictures[1]} 0 R>>>>"
+        )
+        for number, page in enumerate(document, start=1):
+            document.update_stream(
+                page.get_contents()[0], f"q 9 0 0 9 0 0 cm /P{number} Do Q".encode()
+            )
+            document.xref_set_key(page.xref, "Resources", f"{shared} 0 R")
+
+        keep_pages(document, [1])
+
+        with _saved(document) as saved:
+            assert _contains(saved, "PICTURE1")
+            assert not _contains(saved, "PICTURE2")
+
+
+@pytest.mark.parametrize("indirect", [False, True])
+def test_the_rest_of_the_form_holds_nothing_of_a_removed_page(indirect: bool) -> None:
+    with _document(2, fields=True) as document:
+        catalog = document.pdf_catalog()
+        widgets = [next(iter(page.widgets())).xref for page in document]
+        description = document.get_new_xref()
+        document.update_object(description, "<<>>")
+        document.update_stream(description, b"VALUE2 again")
+        document.xref_set_key(catalog, "AcroForm/XFA", f"{description} 0 R")
+        document.xref_set_key(
+            catalog, "AcroForm/CO", f"[{widgets[1]} 0 R {widgets[0]} 0 R]"
+        )
+        if indirect:
+            form = document.get_new_xref()
+            document.update_object(form, document.xref_get_key(catalog, "AcroForm")[1])
+            document.xref_set_key(catalog, "AcroForm", f"{form} 0 R")
+
+        keep_pages(document, [1])
+
+        with _saved(document) as saved:
+            assert saved.is_form_pdf == 1
+            assert [widget.field_value for widget in saved[0].widgets()] == ["VALUE1"]
+            assert not _contains(saved, "VALUE2")
+
+
+def test_a_damaged_form_is_left_alone() -> None:
+    with _document(1, fields=True) as document:
+        broken = document.get_new_xref()
+        document.update_object(broken, "[1 2]")
+        document.xref_set_key(document.pdf_catalog(), "AcroForm", f"{broken} 0 R")
+
+        keep_pages(document, [1])
+
+        assert document[0].get_text().strip().startswith("TEXT1")
+
+
 def test_a_repeated_page_becomes_a_page_of_its_own() -> None:
     with _document(2, fields=True) as document:
         keep_pages(document, [2, 1, 2])
