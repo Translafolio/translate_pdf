@@ -29,6 +29,7 @@ from ..providers.page_range_ocr_worker import PageRangeOcrWorker
 from .glossary_correction import correct_page_glossary_terms
 from .parallel_extraction import extract_parallel_pages, get_page_batch_size
 from .step_report import write_step_reports
+from .unreadable_text import replace_nul_characters
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +164,9 @@ def process_pdf_text_extraction(
         with closing(pages):
             for extracted_page in pages:
                 timed_page = TimedPageResult(
-                    correct_page_glossary_terms(extracted_page.result, glossary_terms),
+                    correct_page_glossary_terms(
+                        replace_nul_characters(extracted_page.result), glossary_terms
+                    ),
                     extracted_page.duration_seconds,
                 )
                 result = timed_page.result

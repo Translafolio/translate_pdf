@@ -146,6 +146,19 @@ def test_extracts_missing_pages_and_reuses_valid_cached_pages(
     assert metadata.success
 
 
+def test_pages_are_stored_without_nul_characters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved: list[OcrResult] = []
+    monkeypatch.setattr(
+        extraction, "_persist_page_extraction", lambda page, *_: saved.append(page.result)
+    )
+
+    _run(tmp_path, monkeypatch, FakeOcrProvider([_result(1, "x\0y")], 1))
+
+    assert saved == [_result(1, "x\ufffdy")]
+
+
 def test_events_hold_the_tokens_of_the_pages_read_so_far(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
