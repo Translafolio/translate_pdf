@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from ....shared.litellm.model.llm_usage import LlmPurpose
 from ....shared.litellm.utils.completion import complete
 from ...model.translation_provider_config import TranslationProviderConfig
 from ...model.translation_response_error import TranslationResponseError
@@ -66,6 +67,7 @@ class LiteLLMTranslationProvider(TranslationProvider):
             response_format=build_translation_response_format(set(spans)),
             # Reasoning multiplies the output tokens of a plain translation.
             disable_thinking=True,
+            purpose=LlmPurpose.TRANSLATION,
         )
         if not response.choices:
             raise TranslationResponseError("empty model response")

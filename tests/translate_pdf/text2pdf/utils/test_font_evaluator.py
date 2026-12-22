@@ -6,6 +6,7 @@ import pytest
 
 from translate_pdf.ocr2pdf.model.metadata import BoundingBox
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose
 from translate_pdf.text2pdf.model.font_asset import FontAsset
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
 from translate_pdf.text2pdf.model.text_line import TextLine
@@ -83,8 +84,10 @@ def test_request_font_choices_handles_failures_and_responses(
     assert font_evaluator._request_font_choices(1, 100, 200, lines, 0, fonts, llm_config=config) is None
     monkeypatch.setattr(font_evaluator, "complete", lambda *args, **kwargs: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=None))]))
     assert font_evaluator._request_font_choices(1, 100, 200, lines, 0, fonts, llm_config=config) is None
-    monkeypatch.setattr(font_evaluator, "complete", lambda *args, **kwargs: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"lines":[]}'))]))
+    purposes: list[object] = []
+    monkeypatch.setattr(font_evaluator, "complete", lambda *args, **kwargs: purposes.append(kwargs["purpose"]) or SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"lines":[]}'))]))
     assert font_evaluator._request_font_choices(1, 100, 200, lines, 0, fonts, llm_config=config) == '{"lines":[]}'
+    assert purposes == [LlmPurpose.FONT_SELECTION]
 
 
 def test_evaluate_font_choices_batches_and_ignores_out_of_batch_ids(

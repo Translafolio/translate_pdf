@@ -34,7 +34,8 @@ class SdkConfig:
         skip_translation: Whether to place the OCR text back untranslated, which
             is useful for checking text placement without a translation model.
         series: Optional series title, such as ``One Piece``. It selects the
-            glossary and is registered when unknown. When omitted, the series
+            glossary and is registered when unknown, for everyone who uses the
+            database, whatever their ``cache_scope``. When omitted, the series
             is guessed from the PDF title or file name, and a weak guess uses
             no glossary.
         pages: Optional 1-based page numbers to translate, such as
@@ -45,7 +46,8 @@ class SdkConfig:
             user's series and glossary can be applied to another's document.
         cache_scope: Optional name of the owner of the cached results, such as a
             user ID. Cached pages, translations, layouts and PDFs are only reused
-            by runs with the same scope. None is a scope of its own.
+            by runs with the same scope. None is a scope of its own, but a client
+            without a scope can load the stored PDFs of every scope by their key.
     """
 
     ocr_provider: OcrProviderType = OcrProviderType.RAPIDOCR

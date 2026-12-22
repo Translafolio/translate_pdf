@@ -10,6 +10,7 @@ from translate_pdf.ocr2pdf.model.metadata import BoundingBox, PageMetadata, Text
 from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.shared.document.model.document_type import DocumentType
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose
 from translate_pdf.text2pdf.model.constant import LAYOUT_COORDINATE_SCALE
 from translate_pdf.text2pdf.model.font_asset import FontAsset
 from translate_pdf.text2pdf.model.page_layout_validation_error import (
@@ -123,6 +124,7 @@ def test_layout_request_payload_schema_and_success(
     assert image_calls[0][1]["model"] == "layout/model"
     assert complete_calls[0][2]["type"] == "json_schema"
     assert complete_calls[0][3]["disable_thinking"] is True
+    assert complete_calls[0][3]["purpose"] is LlmPurpose.LAYOUT
     request = complete_calls[0][1][1]["content"][0]["text"]
     assert '"translated_text":"hola"' in request
     assert '"fontIndices":[0,1]' in request

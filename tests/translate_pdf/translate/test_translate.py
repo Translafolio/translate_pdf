@@ -17,10 +17,14 @@ from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.shared.database.model.translation_page_source import (
     TranslationPageSource,
 )
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
 from translate_pdf.shared.litellm.utils.token_usage import (
     empty_token_usage,
+    record_completion_usage,
 )
 from translate_pdf.shared.model.translation import TranslationSpan
+from translate_pdf.shared.progress.model.run_event import RunEvent, RunEventKind
+from translate_pdf.shared.progress.utils.run_progress import use_event_listener
 from translate_pdf.shared.prompt_guard.model.constant import INSTRUCTION_SPAN_PROMPT
 from translate_pdf.translate import translate as translate_module
 from translate_pdf.translate.model.constant import (
@@ -78,6 +82,7 @@ class FakeProvider(TranslationProvider):
         self, page_number: int, spans: dict[int, str], prompt: str
     ) -> dict[int, str]:
         self.calls.append((page_number, spans, prompt))
+        record_completion_usage(None, LlmPurpose.TRANSLATION)
         if not self.responses:
             raise AssertionError("unexpected translation request")
         response = self.responses.pop(0)
@@ -508,6 +513,32 @@ def test_run_translate_step_translates_pages_and_writes_report(
     assert len(calls["begun"]) == len(calls["saved"]) == 1
     assert calls["reports"][-1][0][1] == tmp_path / "run" / "translation.json"
     assert provider.calls[0][0] == page.page
+
+
+def test_run_translate_step_reports_the_tokens_of_failed_and_repeated_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_run(monkeypatch, tmp_path, page=_page("one"), source=_source())
+    _patch_batches(monkeypatch)
+    events: list[RunEvent] = []
+
+    with use_event_listener(events.append):
+        translate_module.run_translate_step(
+            5, "en", "es", provider=FakeProvider([{0: "uno"}])
+        )
+        with pytest.raises(TranslationRequestError):
+            translate_module.run_translate_step(
+                5, "en", "es", provider=FakeProvider([RuntimeError("refused")])
+            )
+
+    used = (LlmUsage(LlmPurpose.TRANSLATION, 0, 0, 1, 0),)
+    assert [(event.kind, event.token_usage) for event in events] == [
+        (RunEventKind.STEP_STARTED, ()),
+        (RunEventKind.PAGE_COMPLETED, used),
+        (RunEventKind.STEP_COMPLETED, used),
+        (RunEventKind.STEP_STARTED, ()),
+        (RunEventKind.STEP_FAILED, used),
+    ]
 
 
 def test_run_translate_step_reuses_complete_cached_translation(

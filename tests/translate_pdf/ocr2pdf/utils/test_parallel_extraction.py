@@ -12,9 +12,10 @@ from translate_pdf.ocr2pdf.model.page_batch_result import (
     TimedPageResult,
 )
 from translate_pdf.ocr2pdf.utils import parallel_extraction as parallel
+from translate_pdf.shared.litellm.model.llm_usage import LlmPurpose, LlmUsage
 from translate_pdf.shared.litellm.utils.token_usage import (
     TokenUsageCollector,
-    empty_token_usage,
+    record_completion_usage,
 )
 
 
@@ -32,6 +33,7 @@ class FakeWorker:
         self.opened = (input_path, ocr_config)
 
     def extract_page_index(self, page_index: int) -> OcrResult:
+        record_completion_usage(None, LlmPurpose.OCR)
         if self.error is not None:
             raise self.error
         return self.results.get(page_index, _result(page_index + 1))
@@ -70,7 +72,15 @@ def _result(page_number: int) -> OcrResult:
 def _batch(*page_numbers: int, error: Exception | None = None) -> PageBatchResult:
     return PageBatchResult(
         [TimedPageResult(_result(number), 0.01) for number in page_numbers],
-        empty_token_usage(),
+        {
+            LlmPurpose.OCR: {
+                "promptTokens": 5,
+                "completionTokens": 1,
+                "totalTokens": 6,
+                "calls": 1,
+                "reportedCalls": 1,
+            }
+        },
         error,
     )
 
@@ -91,6 +101,7 @@ def test_extract_batch_success_and_provider_errors() -> None:
     try:
         result = parallel._extract_batch([0, 1])
         assert [item.result.page_number for item in result.pages] == [1, 2]
+        assert result.token_usage[LlmPurpose.OCR]["calls"] == 2
 
         monkeypatch.setattr(
             parallel,
@@ -110,7 +121,9 @@ def test_extract_batch_success_and_provider_errors() -> None:
             "_worker_provider",
             FakeWorker(error=RuntimeError("worker failure")),
         )
-        assert isinstance(parallel._extract_batch([0]).error, RuntimeError)
+        failed = parallel._extract_batch([0])
+        assert isinstance(failed.error, RuntimeError)
+        assert failed.token_usage[LlmPurpose.OCR]["calls"] == 1
     finally:
         monkeypatch.undo()
 
@@ -150,7 +163,7 @@ def test_parallel_batches_preserve_page_order_and_accumulate_usage(
 
     assert [page.result.page_number for page in pages] == [1, 2, 3]
     assert executor.shutdown_called
-    assert usage.snapshot() == empty_token_usage()
+    assert usage.llm_usage() == (LlmUsage(LlmPurpose.OCR, 15, 3, 3, 3),)
 
 
 def test_parallel_worker_failure_is_raised_after_prior_batches(

@@ -207,6 +207,16 @@ def test_run_repository_success_missing_and_step_rows(monkeypatch: pytest.Monkey
     cursor.one = (None,)
     with pytest.raises(ValueError):
         run_repository.get_processing_run_step_result(7, "ocr")
+    cursor.one = ({"data": [{"page": 2}]},)
+    assert run_repository.get_processing_run_step_pages(7, "translation", [2]) == {
+        "data": [{"page": 2}]
+    }
+    assert "jsonb_array_elements" in cursor.calls[-1][0]
+    assert cursor.calls[-1][1] == ([2], 7, "translation")
+    for missing in (None, (None,)):
+        cursor.one = missing
+        with pytest.raises(ValueError, match="not available: translation"):
+            run_repository.get_processing_run_step_pages(7, "translation", [2])
     cursor.many = [
         ("ocr", 1, 0, None, True, "OK", [], ["a"], empty_token_usage()),
         ("translation", None, None, 3, False, "FAILED", ["error"], [], None),

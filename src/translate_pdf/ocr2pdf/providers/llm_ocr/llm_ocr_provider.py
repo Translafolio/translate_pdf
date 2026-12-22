@@ -13,6 +13,7 @@ from ....shared.image.utils.llm_image import (
     llm_image_part,
     render_llm_page_image,
 )
+from ....shared.litellm.model.llm_usage import LlmPurpose
 from ....shared.litellm.utils.completion import complete
 from ...model.constant import (
     LLM_OCR_BAND_USER_PROMPT,
@@ -388,6 +389,7 @@ class LlmOcrProvider(OcrProvider):
             ],
             response_format=build_llm_ocr_region_response_format(),
             disable_thinking=True,
+            purpose=LlmPurpose.OCR,
         )
         content = _response_content(response)
         try:
@@ -485,6 +487,7 @@ class LlmOcrProvider(OcrProvider):
             ],
             response_format=response_format,
             disable_thinking=True,
+            purpose=LlmPurpose.OCR,
         )
 
 

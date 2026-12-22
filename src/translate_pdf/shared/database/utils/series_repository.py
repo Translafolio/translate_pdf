@@ -8,6 +8,7 @@ from psycopg2.extensions import cursor as PgCursor
 from ...config.database import open_connection
 from ...series.model.constant import SERIES_TITLE_MAX_LENGTH
 from ...series.model.series import Series
+from ...series.model.series_entry import SeriesEntry
 from ...series.model.series_match import SeriesMatch
 from ...series.model.series_match_source import SeriesMatchSource
 from .cache_scope import scope_digest
@@ -39,6 +40,43 @@ def list_series() -> list[Series]:
             """
         )
         return [_series_from_row(row) for row in cursor.fetchall()]
+
+
+def list_series_entries(search: str | None, limit: int, offset: int) -> list[SeriesEntry]:
+    """Return a page of the series, by title, that have ``search`` in any title."""
+    with open_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT s.title,
+                   ARRAY(
+                       SELECT a.alias
+                       FROM series_aliases AS a
+                       WHERE a.series_id = s.id
+                       ORDER BY a.alias
+                   ),
+                   (SELECT count(*) FROM glossary_terms AS t WHERE t.series_id = s.id)
+            FROM series AS s
+            WHERE position(lower(%(search)s) IN lower(s.title)) > 0
+               OR EXISTS (
+                   SELECT 1
+                   FROM series_aliases AS a
+                   WHERE a.series_id = s.id
+                     AND position(lower(%(search)s) IN lower(a.alias)) > 0
+               )
+            ORDER BY s.title
+            LIMIT %(limit)s OFFSET %(offset)s
+            """,
+            # Every text contains the empty one.
+            {"search": search or "", "limit": limit, "offset": offset},
+        )
+        return [
+            SeriesEntry(
+                title=str(title),
+                aliases=tuple(str(alias) for alias in aliases),
+                term_count=int(term_count),
+            )
+            for title, aliases, term_count in cursor.fetchall()
+        ]
 
 
 def save_series(title: str, aliases: Sequence[str] = ()) -> Series:

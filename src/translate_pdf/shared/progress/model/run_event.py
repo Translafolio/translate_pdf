@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ...litellm.model.llm_usage import LlmUsage
+
 
 class RunEventKind(StrEnum):
     """What happened in a run."""
@@ -38,6 +40,9 @@ class RunEvent:
         cached_pages: How many of the completed pages came from the cache.
         total_pages: Pages the step has to process.
         error_type: Exception class name, on a failed step.
+        token_usage: Tokens the step has spent so far, with one entry for each purpose
+            that called a model, on page events and at the end of a step. Pages read
+            in parallel may count before their own event. Cached pages add nothing.
     """
 
     kind: RunEventKind
@@ -48,6 +53,7 @@ class RunEvent:
     cached_pages: int | None = None
     total_pages: int | None = None
     error_type: str | None = None
+    token_usage: tuple[LlmUsage, ...] = ()
 
 
 type RunEventListener = Callable[[RunEvent], None]
