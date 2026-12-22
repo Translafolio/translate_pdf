@@ -62,6 +62,7 @@ from translate_pdf.translate.model.translation_request_error import (
 from .model.sdk_config import SdkConfig
 from .model.text_block import TextBlock
 from .model.text_edit import TextEdit
+from .model.text_extraction import PageText, TextExtraction
 from .model.translation_result import TranslationResult
 from .utils.translation_sdk import TranslationSDK
 
@@ -87,6 +88,7 @@ __all__ = [
     "PageMargin",
     "PageRangeError",
     "PageSize",
+    "PageText",
     "PdfCompression",
     "PdfValidationError",
     "Psycopg2ConnectionPool",
@@ -100,6 +102,7 @@ __all__ = [
     "Text2PdfError",
     "TextBlock",
     "TextEdit",
+    "TextExtraction",
     "TranslationProviderConfig",
     "TranslationProviderType",
     "TranslationRequestError",

@@ -360,3 +360,11 @@ MATH_LETTER_FONTS = (
     (r"cmb?sy|eus[mb]|rsfs", "SCRIPT"),
     (r"euf[mb]", "FRAKTUR"),
 )
+# Text to copy. Engines that find no blocks return printed lines, which are put
+# together again by where they stand. All are multiples of the font size.
+# A thicker box holds several lines.
+COPIED_LINE_MAXIMUM_THICKNESS_RATIO = 1.8
+# Lines, or columns of vertical text, that start farther apart are separate blocks.
+COPIED_LINE_MAXIMUM_PITCH_RATIO = 1.8
+# Lines whose smaller size is less than this share of the other are separate blocks.
+COPIED_LINE_MINIMUM_SIZE_RATIO = 0.75

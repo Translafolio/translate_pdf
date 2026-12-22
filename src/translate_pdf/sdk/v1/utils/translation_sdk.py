@@ -11,6 +11,7 @@ from translate_pdf.ocr2pdf.model.metadata import Ocr2PdfMetadata
 from translate_pdf.ocr2pdf.model.text_region_kind import TextRegionKind
 from translate_pdf.ocr2pdf.ocr2pdf import run_ocr2pdf_step
 from translate_pdf.ocr2pdf.providers.ocr_provider_factory import OcrProviderFactory
+from translate_pdf.ocr2pdf.utils.page_text import build_plain_page_text
 from translate_pdf.shared.config.database import DatabaseConfig
 from translate_pdf.shared.database.model.connection_provider import (
     ConnectionProvider,
@@ -97,6 +98,7 @@ from translate_pdf.translate.translate import run_translate_step
 from ..model.sdk_config import SdkConfig
 from ..model.text_block import TextBlock
 from ..model.text_edit import TextEdit
+from ..model.text_extraction import PageText, TextExtraction
 from ..model.translation_result import TranslationResult
 
 
@@ -159,22 +161,10 @@ class TranslationSDK:
             raise ValueError("artifact_directory is required when writing artifacts")
         with TemporaryDirectory(prefix="translate-pdf-sdk-") as temporary_directory:
             workspace = Path(temporary_directory)
-            input_path = self._prepare_input(source_pdf, workspace, file_name)
-            validate_pdf(input_path)
-            if self._config.pages is not None:
-                input_path = select_pdf_pages(
-                    input_path, self._config.pages, workspace / "selected"
-                )
-                validate_pdf(input_path)
+            file_context = self._stage_document(source_pdf, workspace, file_name)
+            input_path = file_context.input_file_path
             run_path = artifact_directory or workspace / "run"
             run_path.mkdir(parents=True, exist_ok=True)
-            output_directory = workspace / "output"
-            output_directory.mkdir()
-            file_context = FileContext(
-                name=input_path.stem,
-                input_file_path=input_path,
-                output_path=output_directory,
-            )
 
             with (
                 use_connection_provider(self._connection_provider),
@@ -285,6 +275,89 @@ class TranslationSDK:
                     cache_hit=False,
                     cache_key=cache_key,
                 )
+
+    def extract_text(
+        self,
+        source_pdf: bytes | Path,
+        *,
+        file_name: str | None = None,
+        on_event: RunEventListener | None = None,
+    ) -> TextExtraction:
+        """Return the text of a PDF, without translating or rendering it.
+
+        Only the OCR step runs, and reports its events. It shares its cached pages
+        with translations that read the same pages with the same OCR settings,
+        ``series`` and cache scope. A series is never guessed, so a translation that
+        used the glossary of a guessed one reads its pages again. Nothing is read
+        from or added to the stored PDFs.
+
+        Args:
+            source_pdf: PDF bytes or a path to a PDF readable by this process.
+            file_name: Optional PDF filename when ``source_pdf`` is bytes.
+            on_event: Optional function called with each ``RunEvent``, in order
+                and from the calling thread. An exception it raises stops the
+                extraction.
+
+        Returns:
+            The text of every page that ``pages`` selects.
+
+        Raises:
+            ValueError: If the filename is invalid.
+            TypeError: If the input is not bytes or a ``pathlib.Path``.
+        """
+        cached_pages = 0
+
+        def report(event: RunEvent) -> None:
+            """Keep the number of cached pages and pass the event on."""
+            nonlocal cached_pages
+            if event.kind is RunEventKind.STEP_COMPLETED:
+                cached_pages = event.cached_pages or 0
+            if on_event is not None:
+                on_event(event)
+
+        with TemporaryDirectory(prefix="translate-pdf-sdk-") as temporary_directory:
+            workspace = Path(temporary_directory)
+            file_context = self._stage_document(source_pdf, workspace, file_name)
+            run_path = workspace / "run"
+            run_path.mkdir()
+            with (
+                use_connection_provider(self._connection_provider),
+                use_cache_scope(self._config.cache_scope),
+                use_event_listener(_with_source_pages(report, self._config.pages)),
+            ):
+                series_match = (
+                    None
+                    if self._config.series is None
+                    else resolve_document_series(
+                        file_context.input_file_path, self._config.series
+                    )
+                )
+                ocr_terms = self._load_ocr_terms(series_match)
+                config_summary = _sdk_config_summary(
+                    self._config,
+                    file_context.name,
+                    write_artifacts=False,
+                    series_match=series_match,
+                    glossary_counts=(0, len(ocr_terms)),
+                )
+                # Settings of the steps that this run does not have.
+                del config_summary["translation"], config_summary["text2pdf"]
+                ocr_result = self._run_ocr(
+                    file_context, run_path, config_summary, False, ocr_terms
+                )
+                if series_match is not None:
+                    assign_document_series(ocr_result.document_id, series_match)
+        return TextExtraction(
+            pages=tuple(
+                PageText(
+                    page=_source_page(page.page, self._config.pages),
+                    text=build_plain_page_text(page),
+                )
+                for page in ocr_result.data
+            ),
+            run_id=ocr_result.run_id,
+            cached_pages=cached_pages,
+        )
 
     def load_pdf(self, cache_key: str) -> bytes | None:
         """Return a stored translated PDF, or None when it is missing or damaged.
@@ -551,6 +624,25 @@ class TranslationSDK:
         input_path.write_bytes(source_pdf)
         return input_path
 
+    def _stage_document(
+        self, source_pdf: bytes | Path, workspace: Path, file_name: str | None
+    ) -> FileContext:
+        """Validate the input and return the selected pages of it for the steps."""
+        input_path = self._prepare_input(source_pdf, workspace, file_name)
+        validate_pdf(input_path)
+        if self._config.pages is not None:
+            input_path = select_pdf_pages(
+                input_path, self._config.pages, workspace / "selected"
+            )
+            validate_pdf(input_path)
+        output_directory = workspace / "output"
+        output_directory.mkdir()
+        return FileContext(
+            name=input_path.stem,
+            input_file_path=input_path,
+            output_path=output_directory,
+        )
+
     def _run_ocr(
         self,
         file_context: FileContext,
@@ -615,15 +707,19 @@ def _with_source_pages(
     """
     if listener is None or pages is None:
         return listener
-    selected = sorted(set(pages))
 
     def report(event: RunEvent) -> None:
         """Pass an event on with the page number the host knows."""
         if event.page is not None:
-            event = replace(event, page=selected[event.page - 1])
+            event = replace(event, page=_source_page(event.page, pages))
         listener(event)
 
     return report
+
+
+def _source_page(page: int, pages: Sequence[int] | None) -> int:
+    """Return the number in the source PDF of a page that the steps read."""
+    return page if pages is None else sorted(set(pages))[page - 1]
 
 
 def _edits_by_span(
