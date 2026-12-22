@@ -20,7 +20,16 @@ from translate_pdf.shared.litellm.model.known_model import KnownModel
 from translate_pdf.shared.litellm.model.llm_config import LlmConfig, LlmModelId
 from translate_pdf.shared.litellm.model.llm_model import LlmModel
 from translate_pdf.shared.litellm.utils.model_catalog import known_models
+from translate_pdf.shared.pdf.model.page_range_error import PageRangeError
+from translate_pdf.shared.pdf.model.pdf_compression import PdfCompression
 from translate_pdf.shared.pdf.model.pdf_validation_error import PdfValidationError
+from translate_pdf.shared.pdf.utils.page_tools import (
+    arrange_pdf,
+    compress_pdf,
+    merge_pdfs,
+    rotate_pdf,
+    split_pdf,
+)
 from translate_pdf.shared.pdf.utils.preview import render_pdf_preview
 from translate_pdf.shared.pdf.utils.validation import validate_pdf
 from translate_pdf.shared.progress.model.run_event import (
@@ -64,6 +73,8 @@ __all__ = [
     "OCRDpi",
     "OcrEngineUnavailableError",
     "OcrProviderType",
+    "PageRangeError",
+    "PdfCompression",
     "PdfValidationError",
     "Psycopg2ConnectionPool",
     "RenderedPdf",
@@ -81,7 +92,12 @@ __all__ = [
     "TranslationRequestError",
     "TranslationResult",
     "TranslationSDK",
+    "arrange_pdf",
+    "compress_pdf",
     "known_models",
+    "merge_pdfs",
     "render_pdf_preview",
+    "rotate_pdf",
+    "split_pdf",
     "validate_pdf",
 ]

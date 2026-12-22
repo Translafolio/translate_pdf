@@ -10,3 +10,27 @@ PDF_WHITESPACE = b"\x00\t\n\f\r "
 PDF_PREVIEW_WIDTH_PX = 480
 PDF_PREVIEW_MAX_HEIGHT_PX = 1440
 PDF_PREVIEW_JPEG_QUALITY = 80
+PDF_POINTS_PER_INCH = 72
+# PDF tools: saved files share objects and are packed, but keep their contents.
+PDF_GARBAGE_LEVEL = 3
+PDF_COMPRESSED_GARBAGE_LEVEL = 4
+# Compression only touches 8-bit gray and RGB pictures. Others (1-bit scans, palettes,
+# spot colours, CMYK) can't be stored as JPEG without visible damage.
+COMPRESSIBLE_IMAGE_FILTERS = ("DCTDecode", "FlateDecode")
+COMPRESSIBLE_IMAGE_COLOR_SPACES = (
+    "CalGray",
+    "CalRGB",
+    "DeviceGray",
+    "DeviceRGB",
+    "ICCBased",
+)
+# Pictures slightly above the wanted density keep their pixels, as resampling blurs them.
+IMAGE_DOWNSAMPLE_TOLERANCE = 1.2
+# Fonts are only cut down when these many pages, spread over the PDF, look the same after.
+FONT_CHECK_PAGE_COUNT = 20
+FONT_CHECK_DPI = 50
+IMAGE_REDUCING_GAP = 3.0
+# A picture is only replaced when that saves at least a tenth of its size.
+IMAGE_MAX_COMPRESSED_RATIO = 0.9
+# Larger pictures are refused, or left alone, before their pixels are decoded.
+MAX_IMAGE_PIXELS = 100_000_000
