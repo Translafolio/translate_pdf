@@ -1,19 +1,95 @@
 name: Checks
-description: Secret scan, tests, Ruff, mypy and the database scripts
+description: Secret scan, database scripts, tests, Ruff and mypy
 
 # Runs in the calling job, on the commit that job builds. The caller checks out with
 # fetch-depth 0, for the secret scan, and sets up uv first.
+
+inputs:
+  gitleaks-log-opts:
+    description: >-
+      Git log range the secret scan reads, such as origin/develop..HEAD. Empty scans
+      the whole history.
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
     - name: Scan repository for leaked secrets
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        LOG_OPTS: ${{ inputs.gitleaks-log-opts }}
       run: |
+        docker build --quiet --tag gitleaks-ci "$ACTION_PATH/gitleaks"
+        args=(git --redact --exit-code 1)
+        if [[ -n "$LOG_OPTS" ]]; then
+          args+=("--log-opts=$LOG_OPTS")
+        fi
         docker run --rm \
           --volume "$GITHUB_WORKSPACE:/repo" \
           --workdir /repo \
-          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-          git --redact --exit-code 1
+          gitleaks-ci "${args[@]}"
+
+    # Runs the numbered scripts the way docker-compose.yml does: in filename order, by
+    # the postgres image, on an empty database. setup_server.sql is the manual copy
+    # and is not run.
+    - name: Check database scripts
+      shell: bash
+      env:
+        DATABASE_CONTAINER: ci-database
+      run: |
+        image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\).*/\1/p' docker-compose.yml)"
+        if [[ -z "$image" ]]; then
+          echo "::error::No postgres image found in docker-compose.yml."
+          exit 1
+        fi
+        volumes=()
+        for script in database/[0-9][0-9]_*.sql; do
+          volumes+=(--volume "$PWD/$script:/docker-entrypoint-initdb.d/$(basename "$script"):ro")
+        done
+        trap 'docker rm --force --volumes "$DATABASE_CONTAINER" >/dev/null 2>&1' EXIT
+        docker run --detach --name "$DATABASE_CONTAINER" \
+          --env POSTGRES_USER=postgres \
+          --env POSTGRES_DB=translate_pdf \
+          --env POSTGRES_PASSWORD=ci-root-password \
+          --env APP_USER=translator \
+          --env APP_PASSWORD=ci-app-password \
+          --env POSTGRES_INITDB_ARGS=--encoding=UTF8 \
+          "${volumes[@]}" "$image" >/dev/null
+
+        # The image starts a temporary server to run the scripts, so pg_isready
+        # answers before they finish. The last line of the scripts' output marks the end.
+        # The logs are read into a variable: grep -q ends a pipe early, which fails the
+        # pipeline under the pipefail option the runner uses.
+        finished=false
+        for _ in $(seq 60); do
+          logs="$(docker logs "$DATABASE_CONTAINER" 2>&1)"
+          if grep -q "PostgreSQL init process complete" <<<"$logs"; then
+            finished=true
+            break
+          fi
+          if [[ "$(docker inspect --format '{{.State.Running}}' "$DATABASE_CONTAINER")" != "true" ]]; then
+            echo "$logs"
+            echo "::error::The database stopped while running the scripts in database/."
+            exit 1
+          fi
+          sleep 2
+        done
+        if [[ "$finished" != true ]]; then
+          echo "$logs"
+          echo "::error::The database scripts did not finish in two minutes."
+          exit 1
+        fi
+        for _ in $(seq 30); do
+          if docker exec "$DATABASE_CONTAINER" pg_isready --host 127.0.0.1 --username postgres --dbname translate_pdf --quiet; then
+            break
+          fi
+          sleep 1
+        done
+        docker exec "$DATABASE_CONTAINER" psql --set ON_ERROR_STOP=1 --no-psqlrc \
+          --username postgres --dbname translate_pdf \
+          --command "SELECT count(*) FROM end2end_cases"
 
     - name: Install project and development dependencies
       id: dependencies

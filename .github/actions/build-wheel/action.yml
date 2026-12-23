@@ -1,0 +1,16 @@
+name: Build wheel
+description: Build the wheel into dist and check that it installs and imports
+
+# Runs in the calling job, after uv is set up.
+runs:
+  using: composite
+  steps:
+    - name: Build wheel
+      shell: bash
+      run: uv build --wheel --out-dir dist
+
+    # Installs the wheel alone into a throwaway environment, outside the project, so a
+    # file missing from the package fails here instead of after the release.
+    - name: Check the wheel installs and imports
+      shell: bash
+      run: uv run --isolated --no-project --with dist/*.whl python -c "import translate_pdf.main"
