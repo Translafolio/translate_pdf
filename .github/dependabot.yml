@@ -11,3 +11,10 @@ updates:
     target-branch: "develop"
     schedule:
       interval: "weekly"
+
+  # The Gitleaks image of the secret scan.
+  - package-ecosystem: "docker"
+    directory: "/.github/actions/checks/gitleaks"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
