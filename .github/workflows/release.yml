@@ -1,14 +1,17 @@
 name: Build and release
 
-# A run that failed partway can be re-run, or started again from the Actions tab:
-# it releases the latest main and reuses the version commit and tag already there.
-# Only a merged pull request into main releases; closing one unmerged does not.
+# A run that failed partway can be re-run from the Actions tab: it releases the latest
+# main and reuses the version commit, tag and release branch already there. Only a
+# merged pull request into main releases; closing one unmerged does not, and there is
+# no way to start a release by hand.
+#
+# After the release, main is merged back into develop, so develop starts its next beta
+# from the stable version, and the released commit is kept on a release/vX.Y.Z branch.
 on:
   pull_request:
     types: [closed]
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,8 +22,9 @@ concurrency:
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       # Set the VERSION_BUMP_TOKEN secret to a personal access token when main is
       # protected, so the stable version commit can be pushed to it. Only the steps
@@ -51,7 +55,7 @@ jobs:
         uses: ./.github/actions/checks
 
       - name: Build wheel
-        run: uv build --wheel --out-dir dist
+        uses: ./.github/actions/build-wheel
 
       - name: Package source code
         run: git archive --format=zip --prefix=translate-pdf/ --output=dist/translate-pdf-source.zip HEAD . ':(exclude)tests/**' ':(exclude)src/translate_pdf/end2end/**'
@@ -72,3 +76,16 @@ jobs:
           files: |
             dist/*.whl
             dist/translate-pdf-source.zip
+
+      # Last, so a conflict here does not stop the release, which is already published.
+      # Fix it by hand and re-run this workflow from the Actions tab: it only repeats
+      # the steps that still have something to do.
+      - name: Keep the released commit on a release branch
+        env:
+          GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+        run: bash .github/scripts/version.sh release-branch
+
+      - name: Merge main back into develop
+        env:
+          GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
+        run: bash .github/scripts/version.sh sync-develop
