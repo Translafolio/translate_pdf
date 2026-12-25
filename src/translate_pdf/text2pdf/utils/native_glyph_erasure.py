@@ -5,6 +5,7 @@ import pymupdf
 
 from ...ocr2pdf.model.metadata import BoundingBox, PageMetadata
 from ..model.layout_placement import LayoutPlacement
+from .visible_text import is_visible_trace
 
 type TraceCharacter = tuple[
     int, tuple[int, int], tuple[float, float], tuple[float, float, float, float]
@@ -56,8 +57,8 @@ def cover_native_glyphs(
 def _visible_glyphs(page: pymupdf.Page) -> list[pymupdf.Rect]:
     glyphs: list[pymupdf.Rect] = []
     for trace in page.get_texttrace():
-        # Types 0 and 1 are filled and stroked text; invisible text needs no erasure.
-        if trace["type"] not in (0, 1) or cast(float, trace["opacity"]) <= 0:
+        # Invisible text needs no erasure.
+        if not is_visible_trace(trace):
             continue
         for character in cast(list[TraceCharacter], trace["chars"]):
             glyph = pymupdf.Rect(character[3])

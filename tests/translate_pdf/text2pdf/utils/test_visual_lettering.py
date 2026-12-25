@@ -2,6 +2,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
+import numpy as np
 import pymupdf
 import pytest
 from PIL import ImageFont
@@ -1045,4 +1047,54 @@ def test_lettering_does_not_leave_whole_fonts_in_the_document() -> None:
     assert page.get_text().count("¿Qué pasa?") == 10
     # Before saving: one whole copy of the font is larger than all ten subsets.
     assert 0 < embedded < font.path.stat().st_size / 2
+    document.close()
+
+
+def _jpeg_page() -> tuple[pymupdf.Document, pymupdf.Page]:
+    """Return a page of 100 points that shows a gray JPEG with a black mark."""
+    pixels = np.full((300, 300, 3), 200, dtype=np.uint8)
+    pixels[140:160, 140:160] = 0
+    encoded, jpeg = cv2.imencode(".jpg", pixels)
+    assert encoded
+    document = pymupdf.open()
+    page = document.new_page(width=100, height=100)
+    page.insert_image(page.rect, stream=jpeg.tobytes())
+    return document, page
+
+
+def test_erasing_text_keeps_pictures_compressed() -> None:
+    document, page = _jpeg_page()
+    page.insert_text((42, 52), "text", fontsize=6)
+    stored = document.xref_stream_raw(page.get_images()[0][0])
+
+    visual_lettering.erase_lettering_regions(
+        page, [BoundingBox(40, 40, 20, 20)], Text2PdfConfig()
+    )
+
+    images = page.get_images()
+    assert [image[8] for image in images] == ["DCTDecode"]
+    assert document.xref_stream_raw(images[0][0]) == stored
+    assert page.get_text().strip() == ""
+    # The fill hides the mark that is still in the picture.
+    shown = page.get_pixmap(clip=pymupdf.IRect(42, 42, 58, 58))
+    assert min(shown.samples) > 190
+    document.close()
+
+
+def test_erasing_a_scan_removes_its_hidden_text_only_there() -> None:
+    document, page = _jpeg_page()
+    page.insert_text((42, 52), "hidden", fontsize=6, render_mode=3)
+    page.insert_text((5, 90), "kept", fontsize=6, render_mode=3)
+
+    visual_lettering.erase_lettering_regions(
+        page, [BoundingBox(40, 40, 20, 20)], Text2PdfConfig()
+    )
+
+    assert page.get_text().strip() == "kept"
+    # The scan is still stored as it was, below the patch that erases the mark.
+    scan, patch = page.get_images()
+    assert scan[8] == "DCTDecode"
+    assert patch[2] < scan[2]
+    shown = page.get_pixmap(clip=pymupdf.IRect(42, 42, 58, 58))
+    assert min(shown.samples) > 190
     document.close()

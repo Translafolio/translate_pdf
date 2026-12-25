@@ -569,6 +569,8 @@ def erase_lettering_regions(
     # Scans have no glyph objects to remove. Remove only the lettering ink so
     # bubble borders and artwork stay intact; flat boxes remain the fallback.
     if config.preserve_style and is_scanned_page(page):
+        if page.get_texttrace():
+            _remove_hidden_text(page, regions)
         regions = inpaint_scanned_lettering(page, regions)
     redactions: list[tuple[pymupdf.Rect, str]] = []
     for region in regions:
@@ -584,10 +586,27 @@ def erase_lettering_regions(
     for rect, background in redactions:
         page.add_redact_annot(rect, fill=_rgb(background), cross_out=False)
     if redactions:
-        page.apply_redactions(
-            images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
-            graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+        _apply_text_redactions(page)
+
+
+def _remove_hidden_text(page: pymupdf.Page, regions: list[BoundingBox]) -> None:
+    """Remove the OCR text of a scan, which would be copied with the translation."""
+    for region in regions:
+        page.add_redact_annot(
+            (region.x, region.y, region.x + region.width, region.y + region.height),
+            fill=(),
+            cross_out=False,
         )
+    _apply_text_redactions(page)
+
+
+def _apply_text_redactions(page: pymupdf.Page) -> None:
+    # The fill covers the pictures. Erasing their pixels would store each one again
+    # without its compression, which made a 5 MB scan larger than 350 MB.
+    page.apply_redactions(
+        images=pymupdf.PDF_REDACT_IMAGE_NONE,
+        graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
+    )
 
 
 def _insert_fitted_lettering(

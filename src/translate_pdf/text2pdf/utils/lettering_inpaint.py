@@ -52,6 +52,7 @@ from ..model.constant import (
     INPAINT_TONE_DENSITY,
     INPAINT_TONE_DOT_SIZE,
 )
+from .visible_text import has_visible_text
 
 type RgbImage = NDArray[np.uint8]
 
@@ -68,7 +69,8 @@ class _RegionWindow:
 
 
 def is_scanned_page(page: pymupdf.Page) -> bool:
-    return bool(page.get_images()) and not page.get_texttrace()
+    """Tell whether a page is a picture, with or without hidden OCR text."""
+    return bool(page.get_images()) and not has_visible_text(page)
 
 
 def inpaint_scanned_lettering(

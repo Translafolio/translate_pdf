@@ -11,13 +11,14 @@ from ..model.constant import (
     SCAN_SAMPLE_SCALE,
 )
 from ..model.layout_placement import LayoutPlacement
+from .lettering_inpaint import is_scanned_page
 
 
 def align_scanned_text_erasure(
     page: pymupdf.Page, placements: list[LayoutPlacement], ocr: PageMetadata
 ) -> list[LayoutPlacement]:
     """Use OCR to repair an isolated erase box where the scan confirms missed ink."""
-    if not page.get_images() or page.get_texttrace():
+    if not is_scanned_page(page):
         return placements
 
     spans = [_rect(span.bounding_box) & page.rect for span in ocr.text]
