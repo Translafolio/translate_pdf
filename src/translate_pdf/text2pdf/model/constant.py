@@ -316,6 +316,8 @@ eraseRegion to fill the erased lettering. Select small text areas with locally
 uniform backgrounds, not large artwork regions. The renderer cannot inpaint
 illustrations. Choose only an available fontIndex; do not invent fonts.
 """
+# Pages rendered between two clean-ups of the open PDF, which bound its memory.
+RENDER_COMPACTION_INTERVAL = 25
 DEFAULT_FONT_FAMILY_FALLBACKS = ("Noto Sans JP", "Noto Sans", "Roboto", "Montserrat")
 FONT_SELECTION_PROMPT = """You are choosing fonts and uniform line-size adjustments for a translated PDF.
 Choose only a font family from the available font list. For each line, preserve the
