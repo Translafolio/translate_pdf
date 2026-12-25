@@ -41,6 +41,8 @@ def _draw_glyphs(pixels: np.ndarray) -> np.ndarray:
 def test_scan_detection_needs_images_without_native_text() -> None:
     document, page = _scan(_white())
     assert lettering_inpaint.is_scanned_page(page)
+    page.insert_text((10, 10), "hidden", render_mode=3)
+    assert lettering_inpaint.is_scanned_page(page)
     page.insert_text((10, 10), "text")
     assert not lettering_inpaint.is_scanned_page(page)
     document.close()

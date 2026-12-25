@@ -6,6 +6,7 @@ import pymupdf
 from ..model.font_asset import FontAsset
 from ..model.layout_placement import LayoutPlacement
 from ..model.lettering_fit_error import LetteringFitError
+from .subset_story import SubsetStory
 
 
 class LetteringEmphasisWriter(Protocol):
@@ -94,9 +95,7 @@ def _write_lettering_story(
     first_new_xref = document.xref_length()
     spare_height, scale = page.insert_htmlbox(
         rect,
-        html,
-        css=css,
-        archive=archive,
+        SubsetStory(html=html, user_css="body {margin:1px;}" + css, archive=archive),
         rotate=placement.rotation,
         scale_low=minimum_scale,
     )

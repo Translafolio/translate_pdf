@@ -6,6 +6,8 @@ from psycopg2.errors import UndefinedTable
 from psycopg2.extensions import cursor as PgCursor
 
 from ...config.database import open_connection
+from ...pdf.model.constant import MAX_OUTPUT_PDF_SIZE_BYTES, MAX_OUTPUT_PDF_SIZE_MIB
+from ...pdf.model.pdf_output_size_error import PdfOutputSizeError
 from ..model.cached_pdf import CachedPdf
 from ..model.cached_pdf_origin import CachedPdfOrigin
 from ..model.constant import CACHE_USE_INTERVAL
@@ -90,6 +92,16 @@ def save_cached_pdf(
     content: bytes,
     page_count: int,
 ) -> None:
+    """Store a generated PDF.
+
+    Raises:
+        PdfOutputSizeError: If the PDF is larger than the database can take.
+    """
+    if len(content) > MAX_OUTPUT_PDF_SIZE_BYTES:
+        raise PdfOutputSizeError(
+            f"Translated PDF has {len(content) / 1024**2:.0f} MiB and exceeds the "
+            f"{MAX_OUTPUT_PDF_SIZE_MIB} MiB size limit"
+        )
     with open_connection() as connection, connection.cursor() as cursor:
         cursor.execute(
             """

@@ -1,5 +1,6 @@
 from traceback import walk_tb
 
+from ...shared.pdf.model.pdf_output_size_error import PdfOutputSizeError
 from ..model.page_layout_validation_error import PageLayoutValidationError
 from ..model.text2pdf_error import Text2PdfError
 
@@ -45,7 +46,7 @@ def _failure_reason(error: Exception, origin: str) -> str:
 
 
 def _has_controlled_message(error: Exception, origin: str) -> bool:
-    return isinstance(error, PageLayoutValidationError) or (
+    return isinstance(error, (PageLayoutValidationError, PdfOutputSizeError)) or (
         type(error) in (ValueError, TypeError, RuntimeError)
         and origin.startswith("translate_pdf.")
     )

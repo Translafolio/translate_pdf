@@ -16,6 +16,7 @@ from ..model.constant import (
 )
 from ..model.layout_placement import LayoutPlacement
 from ..model.text2pdf_config import Text2PdfConfig
+from .visible_text import has_visible_text
 
 
 def _ink_rows(page: pymupdf.Page) -> list[pymupdf.Rect]:
@@ -63,7 +64,9 @@ def measured_scan_layout(
         return None
     if not _placements_support_scan_measurement(placements):
         return None
-    if not page.get_images() or page.get_text("text").strip():
+    if not page.get_images():
+        return None
+    if page.get_text("text").strip() and has_visible_text(page):
         return None
     rows = _ink_rows(page)
     if len(rows) != len(placements):

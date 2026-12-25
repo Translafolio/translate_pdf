@@ -17,6 +17,8 @@ from translate_pdf.translate.model.metadata import (
     TranslatedTextMetadata,
 )
 
+VISIBLE_TRACE = {"type": 0, "opacity": 1.0}
+
 
 def _placement(
     *,
@@ -220,8 +222,10 @@ def test_measured_scan_layout_uses_its_guards_and_builders(
     assert scanned_rows.measured_scan_layout(page, ocr, placements, config) is None
     page.get_images = lambda: [1]
     page.get_text = lambda _: "native text"
+    page.get_texttrace = lambda: [VISIBLE_TRACE]
     assert scanned_rows.measured_scan_layout(page, ocr, placements, config) is None
-    page.get_text = lambda _: ""
+    # The hidden OCR text of a scan doesn't stop the measurement.
+    page.get_texttrace = lambda: [{"type": 3, "opacity": 1.0}]
     monkeypatch.setattr(scanned_rows, "_ink_rows", lambda _: [pymupdf.Rect(1, 1, 2, 2)])
     assert scanned_rows.measured_scan_layout(page, ocr, placements, config) is None
     monkeypatch.setattr(
@@ -257,7 +261,9 @@ def test_scanned_erasure_replacement_conflicts_and_alignment(
         SimpleNamespace(get_images=list, get_texttrace=list), [placement], ocr
     ) == [placement]
     assert scanned_text_erasure.align_scanned_text_erasure(
-        SimpleNamespace(get_images=lambda: [1], get_texttrace=lambda: [1]), [placement], ocr
+        SimpleNamespace(get_images=lambda: [1], get_texttrace=lambda: [VISIBLE_TRACE]),
+        [placement],
+        ocr,
     ) == [placement]
 
     source = pymupdf.Rect(20, 20, 25, 25)

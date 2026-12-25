@@ -2,6 +2,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
+import numpy as np
 import pymupdf
 import pytest
 from PIL import ImageFont
@@ -17,7 +19,7 @@ from translate_pdf.text2pdf.model.page_layout_validation_error import (
     PageLayoutValidationError,
 )
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
-from translate_pdf.text2pdf.utils import visual_lettering
+from translate_pdf.text2pdf.utils import lettering_story, visual_lettering
 from translate_pdf.translate.model.metadata import (
     TextTranslationMetadata,
     TranslatedPageMetadata,
@@ -317,7 +319,9 @@ def test_visual_page_records_unavailable_glyph_fallback(
     document.close()
 
 
-def test_lettering_uses_font_stack_and_archives_every_font() -> None:
+def test_lettering_uses_font_stack_and_archives_every_font(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     primary_path = (
         Path(__file__).resolve().parents[4]
         / "src" / "translate_pdf" / "fonts"
@@ -338,12 +342,13 @@ def test_lettering_uses_font_stack_and_archives_every_font() -> None:
             "Noto Sans JP", "Regular", fallback_path, ImageFont.truetype(fallback_path, 20)
         ),
     )
-    inserted: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    stories: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        lettering_story, "SubsetStory", lambda **kwargs: stories.append(kwargs)
+    )
     document = SimpleNamespace(xref_length=lambda: 10)
     page = SimpleNamespace(
-        parent=document,
-        insert_htmlbox=lambda *args, **kwargs: inserted.append((args, kwargs))
-        or (1.0, 1.0),
+        parent=document, insert_htmlbox=lambda *args, **kwargs: (1.0, 1.0)
     )
 
     size = visual_lettering._insert_lettering(
@@ -355,9 +360,9 @@ def test_lettering_uses_font_stack_and_archives_every_font() -> None:
     )
 
     assert size == 12
-    assert inserted[0][0][1] == "<div>Mixed あ ?</div>"
-    assert "font-family: Lettering0, Lettering1" in inserted[0][1]["css"]
-    archive = inserted[0][1]["archive"]
+    assert stories[0]["html"] == "<div>Mixed あ ?</div>"
+    assert "font-family: Lettering0, Lettering1" in stories[0]["user_css"]
+    archive = stories[0]["archive"]
     assert isinstance(archive, pymupdf.Archive)
     assert archive.has_entry("font-0/Montserrat-Variable.ttf")
     assert archive.has_entry("font-1/NotoSansJP-Variable.ttf")
@@ -512,6 +517,10 @@ def test_insert_lettering_applies_styles_and_rejects_overflow(
         parent=document,
         insert_htmlbox=lambda *args, **kwargs: inserted.append((args, kwargs)) or (1.0, 0.8),
     )
+    stories: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        lettering_story, "SubsetStory", lambda **kwargs: stories.append(kwargs)
+    )
     emphasis: list[dict[str, object]] = []
     monkeypatch.setattr(
         visual_lettering,
@@ -524,10 +533,10 @@ def test_insert_lettering_applies_styles_and_rejects_overflow(
     assert size == pytest.approx(9.6)
     assert emphasis[0]["bold"] is True
     assert emphasis[0]["italic"] is True
-    css = inserted[0][1]["css"]
+    css = stories[0]["user_css"]
     assert "font-weight: bold" in css
     assert "font-style: italic" in css
-    assert inserted[0][0][1] == "<div>&lt;tag&gt;<br>line</div>"
+    assert stories[0]["html"] == "<div>&lt;tag&gt;<br>line</div>"
     assert inserted[0][1]["rotate"] == 0
 
     overflow_page = SimpleNamespace(
@@ -1013,4 +1022,79 @@ def test_the_page_shares_a_size_only_for_measured_visual_layouts(
     assert bool(sharing) is shared
     assert fitted == [fit]
     assert preserved == [] and fallbacks == []
+    document.close()
+
+
+def test_lettering_does_not_leave_whole_fonts_in_the_document() -> None:
+    font = _font()
+    document = pymupdf.open()
+    page = document.new_page(width=200, height=800)
+    for row in range(10):
+        visual_lettering._insert_lettering(
+            page,
+            _placement(box=BoundingBox(10, 10 + row * 60, 150, 40)),
+            "¿Qué pasa?",
+            (font,),
+            Text2PdfConfig(box_padding_rem=0),
+        )
+
+    embedded = sum(
+        len(document.xref_stream_raw(xref))
+        for xref in range(1, document.xref_length())
+        if document.xref_get_key(xref, "Length1")[0] != "null"
+    )
+
+    assert page.get_text().count("¿Qué pasa?") == 10
+    # Before saving: one whole copy of the font is larger than all ten subsets.
+    assert 0 < embedded < font.path.stat().st_size / 2
+    document.close()
+
+
+def _jpeg_page() -> tuple[pymupdf.Document, pymupdf.Page]:
+    """Return a page of 100 points that shows a gray JPEG with a black mark."""
+    pixels = np.full((300, 300, 3), 200, dtype=np.uint8)
+    pixels[140:160, 140:160] = 0
+    encoded, jpeg = cv2.imencode(".jpg", pixels)
+    assert encoded
+    document = pymupdf.open()
+    page = document.new_page(width=100, height=100)
+    page.insert_image(page.rect, stream=jpeg.tobytes())
+    return document, page
+
+
+def test_erasing_text_keeps_pictures_compressed() -> None:
+    document, page = _jpeg_page()
+    page.insert_text((42, 52), "text", fontsize=6)
+    stored = document.xref_stream_raw(page.get_images()[0][0])
+
+    visual_lettering.erase_lettering_regions(
+        page, [BoundingBox(40, 40, 20, 20)], Text2PdfConfig()
+    )
+
+    images = page.get_images()
+    assert [image[8] for image in images] == ["DCTDecode"]
+    assert document.xref_stream_raw(images[0][0]) == stored
+    assert page.get_text().strip() == ""
+    # The fill hides the mark that is still in the picture.
+    shown = page.get_pixmap(clip=pymupdf.IRect(42, 42, 58, 58))
+    assert min(shown.samples) > 190
+    document.close()
+
+
+def test_erasing_a_scan_removes_its_hidden_text_only_there() -> None:
+    document, page = _jpeg_page()
+    page.insert_text((42, 52), "hidden", fontsize=6, render_mode=3)
+    page.insert_text((5, 90), "kept", fontsize=6, render_mode=3)
+
+    visual_lettering.erase_lettering_regions(
+        page, [BoundingBox(40, 40, 20, 20)], Text2PdfConfig()
+    )
+
+    assert page.get_text().strip() == "kept"
+    # The scan is still stored as it was, below the patch that erases the mark.
+    scan, patch = page.get_images()
+    assert scan[8] == "DCTDecode"
+    assert patch[2] < scan[2]
+    shown = page.get_pixmap(clip=pymupdf.IRect(42, 42, 58, 58))
+    assert min(shown.samples) > 190
     document.close()

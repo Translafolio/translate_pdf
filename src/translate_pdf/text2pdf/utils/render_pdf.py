@@ -24,6 +24,7 @@ from ..model.constant import (
     DEFAULT_FONT_SIZE,
     MEASURED_OCR_PROVIDERS,
     PDF_POINTS_PER_REM,
+    RENDER_COMPACTION_INTERVAL,
 )
 from ..model.font_asset import FontAsset
 from ..model.font_recommendation import FontRecommendation
@@ -98,8 +99,14 @@ def render_translated_pdf(
     page_plans: dict[int, dict[str, object]] = {}
     phase = "open source PDF"
     try:
-        with pymupdf.open(source_pdf) as document:
-            for page_number, translated_page in translated_pages.items():
+        document = pymupdf.open(source_pdf)
+        try:
+            for rendered_count, (page_number, translated_page) in enumerate(
+                translated_pages.items()
+            ):
+                if rendered_count and rendered_count % RENDER_COMPACTION_INTERVAL == 0:
+                    phase = "compact PDF"
+                    document = _compact_document(document)
                 current_page = page_number
                 phase = "render page"
                 page = _load_render_page(document, page_number)
@@ -137,6 +144,8 @@ def render_translated_pdf(
             phase = "write PDF export"
             output_pdf.write_bytes(result.content)
             return result
+        finally:
+            document.close()
     except Exception as error:
         failure = _prepare_render_failure(
             error, phase, current_page, output_pdf, active_llm
@@ -144,6 +153,13 @@ def render_translated_pdf(
         if failure is error:
             raise
         raise failure from error
+
+
+def _compact_document(document: pymupdf.Document) -> pymupdf.Document:
+    """Reopen the document without the duplicate streams its pages have left."""
+    content = document.tobytes(garbage=4, deflate=True)
+    document.close()
+    return pymupdf.open(stream=content, filetype="pdf")
 
 
 def _build_page_plan(
