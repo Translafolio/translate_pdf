@@ -13,6 +13,7 @@ from translate_pdf.shared.database.utils.cache_scope import (
     scope_digest,
     use_cache_scope,
 )
+from translate_pdf.shared.pdf.model.pdf_output_size_error import PdfOutputSizeError
 
 
 class Cursor:
@@ -211,3 +212,17 @@ def test_get_cached_pdf_origin_returns_the_run_and_its_source_or_none(
     touch, select = cursor.calls[:2]
     assert touch[0].lstrip().startswith("UPDATE documents SET updated_at")
     assert select[1] == {"cache_key": b"\x00\xff", "scope": "user-1"}
+
+
+def test_a_pdf_that_the_database_cannot_take_is_refused_before_connecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cursor = _patch_connection(monkeypatch, [])
+    monkeypatch.setattr(repository, "MAX_OUTPUT_PDF_SIZE_MIB", 1)
+    monkeypatch.setattr(repository, "MAX_OUTPUT_PDF_SIZE_BYTES", 1024**2)
+
+    repository.save_cached_pdf("00ff", 4, {}, bytes(1024**2), 2)
+    assert len(cursor.calls) == 1
+    with pytest.raises(PdfOutputSizeError, match="has 2 MiB and exceeds the 1 MiB"):
+        repository.save_cached_pdf("00ff", 4, {}, bytes(2 * 1024**2), 2)
+    assert len(cursor.calls) == 1

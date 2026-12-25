@@ -2,6 +2,7 @@ from types import FunctionType
 
 import pytest
 
+from translate_pdf.shared.pdf.model.pdf_output_size_error import PdfOutputSizeError
 from translate_pdf.text2pdf.model.page_layout_validation_error import (
     PageLayoutValidationError,
 )
@@ -42,6 +43,10 @@ def test_error_description_selects_safe_reason_sources() -> None:
         PageLayoutValidationError("controlled layout error"), phase="layout", page=3
     )
     assert safe_layout.reason == "controlled layout error"
+
+    too_large = describe_text2pdf_error(PdfOutputSizeError("too large"), phase="store")
+    assert too_large.reason == "too large"
+    assert too_large.error_type == "PdfOutputSizeError"
 
     described = describe_text2pdf_error(ValueError("invalid configuration"), phase="config")
     assert described.reason == "Unexpected failure; use the recorded stack to locate the failing operation"
