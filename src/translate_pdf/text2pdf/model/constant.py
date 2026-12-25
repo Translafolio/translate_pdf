@@ -3,7 +3,7 @@ from ...ocr2pdf.model.text_region_kind import TextRegionKind
 TEXT2PDF_FEATURE_NAME = "text2pdf"
 TEXT2PDF_FILE_SUFFIX = "_TEXT2PDF.pdf"
 TEXT2PDF_STEP_FILE_NAME = "text2pdf.json"
-FINAL_PDF_CACHE_VERSION = 29
+FINAL_PDF_CACHE_VERSION = 30
 PAGE_LAYOUT_CACHE_VERSION = 1
 SCAN_SAMPLE_SCALE = 2
 SCAN_MAX_PIXELS = 4_000_000
@@ -316,6 +316,8 @@ eraseRegion to fill the erased lettering. Select small text areas with locally
 uniform backgrounds, not large artwork regions. The renderer cannot inpaint
 illustrations. Choose only an available fontIndex; do not invent fonts.
 """
+# Pages rendered between two clean-ups of the open PDF, which bound its memory.
+RENDER_COMPACTION_INTERVAL = 25
 DEFAULT_FONT_FAMILY_FALLBACKS = ("Noto Sans JP", "Noto Sans", "Roboto", "Montserrat")
 FONT_SELECTION_PROMPT = """You are choosing fonts and uniform line-size adjustments for a translated PDF.
 Choose only a font family from the available font list. For each line, preserve the

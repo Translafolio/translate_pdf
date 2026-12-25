@@ -1,6 +1,10 @@
 MAX_PDF_SIZE_MIB = 200
 MAX_PDF_SIZE_BYTES = MAX_PDF_SIZE_MIB * 1024 * 1024
 MAX_PDF_PAGE_COUNT = 1500
+# PostgreSQL reads a PDF as hexadecimal text, twice its size, in a buffer that can't
+# grow past 512 MiB. This leaves some room below that limit.
+MAX_OUTPUT_PDF_SIZE_MIB = 250
+MAX_OUTPUT_PDF_SIZE_BYTES = MAX_OUTPUT_PDF_SIZE_MIB * 1024 * 1024
 PDF_HEADER_PATTERN = rb"%PDF-(?:1\.[0-7]|2\.0)[\r\n]"
 PDF_HEADER_READ_SIZE = 10
 PDF_TRAILER_READ_SIZE = 4096

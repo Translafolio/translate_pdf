@@ -1083,3 +1083,41 @@ def test_a_changed_document_page_is_laid_out_from_ocr_without_a_layout_model(
     }
     assert calls == [(page, ocr_page, translated, config, ())]
     document.close()
+
+
+def test_render_translated_pdf_compacts_the_open_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    with pymupdf.open() as document:
+        for _ in range(5):
+            document.new_page(width=200, height=100)
+        document.save(source_pdf)
+    monkeypatch.setattr(render_pdf, "RENDER_COMPACTION_INTERVAL", 2)
+    monkeypatch.setattr(render_pdf, "load_font_assets", lambda directory: ())
+    documents: list[pymupdf.Document] = []
+
+    def render(page: pymupdf.Page, ocr_page: PageMetadata, *args: object, **kwargs: object) -> dict[str, object]:
+        documents.append(page.parent)
+        page.insert_text((20, 50), f"page {ocr_page.page}")
+        return {}
+
+    monkeypatch.setattr(render_pdf, "render_visual_page", render)
+    numbers = range(1, 6)
+    ocr = _ocr_run(PageMetadata(1, [_metadata("hello")]))
+    ocr.data[:] = [PageMetadata(number, [_metadata("hello")]) for number in numbers]
+    translation = _translation_run(TranslatedPageMetadata(1, [_translated("hello", "hola")]))
+    translation.data[:] = [
+        TranslatedPageMetadata(number, [_translated("hello", "hola")]) for number in numbers
+    ]
+
+    result = render_pdf.render_translated_pdf(
+        source_pdf, tmp_path / "result.pdf", ocr, translation, Text2PdfConfig()
+    )
+
+    assert len({id(document) for document in documents}) == 3
+    assert all(document.is_closed for document in documents)
+    with pymupdf.open(stream=result.content, filetype="pdf") as rendered:
+        assert [page.get_text().strip() for page in rendered] == [
+            f"page {number}" for number in numbers
+        ]
