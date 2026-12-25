@@ -59,6 +59,7 @@ jobs:
           GIT_TOKEN: ${{ secrets.VERSION_BUMP_TOKEN || github.token }}
         run: bash .github/scripts/version.sh push HEAD:refs/heads/develop
 
+      # A published release is immutable, so the files are added to a draft first.
       - name: Create GitHub pre-release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
@@ -66,6 +67,13 @@ jobs:
           target_commitish: ${{ steps.beta.outputs.sha }}
           name: translate-pdf ${{ steps.beta.outputs.version }} (beta)
           body: Beta build of `develop` at ${{ steps.beta.outputs.sha }}.
+          draft: true
           prerelease: true
           make_latest: false
           files: dist/*.whl
+
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.beta.outputs.version }}
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
