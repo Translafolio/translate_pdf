@@ -423,9 +423,25 @@ class LlmOcrProvider(OcrProvider):
     ) -> list[TextMetadata]:
         image = self._render_page_image(page, config, band, self._config.model)
         language = config.ocr_language.ocr_code
+        correction = ""
+
+        def read_part(
+            url: str, bounds: BoundingBox, part: tuple[int, int]
+        ) -> list[TextMetadata]:
+            response = self._request_image(
+                url, language, bounds, correction, part
+            )
+            return _parse_image_response(response, bounds)
+
         try:
             return self._read_image(
                 image, language, band, page_number, band_position=position
+            )
+        except TruncatedOcrOutput:
+            logger.warning(
+                "OCR output truncated page: %s band: %s; splitting once",
+                page_number,
+                position[0],
             )
         except RepeatedOcrOutput:
             logger.warning(
@@ -433,36 +449,42 @@ class LlmOcrProvider(OcrProvider):
                 page_number,
                 position[0],
             )
+            try:
+                correction = LLM_OCR_REPEAT_CORRECTION
+                return read_part(image, band, position)
+            except LlmOcrResponseError as error:
+                if not error.retryable and not isinstance(
+                    error, (RepeatedOcrOutput, TruncatedOcrOutput)
+                ):
+                    raise
+                logger.warning(
+                    "OCR correction failed page: %s band: %s; splitting once",
+                    page_number,
+                    position[0],
+                )
 
-        def corrected(
-            url: str, bounds: BoundingBox, part: tuple[int, int]
-        ) -> list[TextMetadata]:
-            response = self._request_image(
-                url, language, bounds, LLM_OCR_REPEAT_CORRECTION, part
-            )
-            return _parse_image_response(response, bounds)
-
+        parts = page_bands(band, force=True)
         try:
-            return corrected(image, band, position)
+            readings = [
+                read_part(
+                    self._render_page_image(page, config, part, self._config.model),
+                    part,
+                    (index, len(parts)),
+                )
+                for index, part in enumerate(parts, 1)
+            ]
         except LlmOcrResponseError as error:
-            if not error.retryable and not isinstance(
-                error, (RepeatedOcrOutput, TruncatedOcrOutput)
+            if not (
+                error.retryable
+                or isinstance(error, TruncatedOcrOutput)
+                or (not correction and isinstance(error, RepeatedOcrOutput))
             ):
                 raise
-            logger.warning(
-                "OCR correction failed page: %s band: %s; splitting once",
-                page_number,
-                position[0],
-            )
-        parts = page_bands(band, force=True)
-        readings = [
-            corrected(
-                self._render_page_image(page, config, part, self._config.model),
-                part,
-                (index, len(parts)),
-            )
-            for index, part in enumerate(parts, 1)
-        ]
+            raise LlmOcrResponseError(
+                "OCR response invalid after splitting",
+                retryable=False,
+                fallbackable=True,
+            ) from error
         return merge_band_spans(band, parts, readings)
 
     def _read_image(
@@ -481,6 +503,8 @@ class LlmOcrProvider(OcrProvider):
             )
             try:
                 return _parse_image_response(response, page_bounds)
+            except TruncatedOcrOutput:
+                raise
             except LlmOcrResponseError as error:
                 if not error.retryable or attempt == LLM_OCR_MAX_RESPONSE_ATTEMPTS:
                     raise LlmOcrResponseError(
