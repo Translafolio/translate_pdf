@@ -664,3 +664,52 @@ def test_reading_missed_text_is_limited_per_page(
 
     assert result == []
     assert len(reads) == LLM_OCR_REREAD_MAX_REGIONS
+
+
+def test_repetition_across_chunks_retries_only_the_same_band(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(model="deepseek/model"))
+    prompts = []
+
+    def respond(config, messages, **options):
+        prompts.append(messages[1]["content"][0]["text"])
+        observe = options["on_text"]
+        observe(" " * 200 + "・" * 127 + "x")
+        if len(prompts) == 1:
+            observe("・" * 64)
+            observe("・" * 64)
+            pytest.fail("the stream should have stopped")
+        observe('{"spans":[]}')
+        return _valid_response()
+
+    monkeypatch.setattr(llm_module, "complete", respond)
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    result = provider._read_band(FakePage(), OCRConfig(), BoundingBox(0, 60, 110, 100), 10, (2, 2))
+    assert result[0].text == "ok"
+    assert prompts == [prompts[0], prompts[0] + llm_module.LLM_OCR_REPEAT_CORRECTION]
+
+
+@pytest.mark.parametrize("reason", ["length", "repeat", "invalid"])
+def test_split_only_after_failed_repetition_correction(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(model="other/model"))
+    repeated = _response("・" * 128, "length")
+    retry = {"length": _response("{}", "length"), "repeat": repeated, "invalid": _response(None)}
+    responses = iter([repeated, retry[reason], _valid_response(), _valid_response()])
+    rendered = []
+    monkeypatch.setattr(llm_module, "complete", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(provider, "_render_page_image", lambda page, config, area, model: rendered.append(area) or "image")
+    band = BoundingBox(0, 60, 110, 100)
+    spans = provider._read_band(FakePage(), OCRConfig(), band, 10, (2, 2))
+    assert rendered == [band, BoundingBox(0, 60, 66, 100), BoundingBox(44, 60, 66, 100)]
+    assert [(span.bounding_box.x, span.bounding_box.y) for span in spans] == [(0, 60), (44, 60)]
+
+
+@pytest.mark.parametrize("filtered", [True, False])
+def test_repetition_recovery_is_bounded_and_respects_filter(monkeypatch: pytest.MonkeyPatch, filtered: bool) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(model="other/model"))
+    repeated = _response("・" * 128)
+    responses = iter([repeated, _response(None, "content_filter")] if filtered else [repeated] * 3)
+    monkeypatch.setattr(llm_module, "complete", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    with pytest.raises(LlmOcrResponseError, match="filtered" if filtered else "repeated") as error:
+        provider._read_band(FakePage(), OCRConfig(), BoundingBox(0, 0, 100, 100), 10, (1, 1))
+    assert not error.value.fallbackable
