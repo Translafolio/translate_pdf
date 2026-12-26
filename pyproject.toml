@@ -13,7 +13,7 @@ dependencies = [
     "litellm==1.113.3",
     "psycopg2>=2.9.13",
     "pymupdf>=2.0",
-    "pymupdf4llm==2.2",
+    "pymupdf4llm==2.3",
     "python-dotenv>=1.2.4",
     "rapidocr>=3.9.1",
     "numpy>=1.19.5,<3",
