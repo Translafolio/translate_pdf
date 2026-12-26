@@ -20,6 +20,8 @@ from ...model.constant import (
     LLM_OCR_GLOSSARY_MAX_TERMS,
     LLM_OCR_GLOSSARY_PROMPT,
     LLM_OCR_MAX_RESPONSE_ATTEMPTS,
+    LLM_OCR_REPEAT_CORRECTION,
+    LLM_OCR_REPEAT_LIMIT,
     LLM_OCR_REREAD_DPI,
     LLM_OCR_REREAD_MARGIN_RATIO,
     LLM_OCR_REREAD_MAX_REGIONS,
@@ -29,7 +31,11 @@ from ...model.constant import (
     UNREAD_TEXT_MINIMUM_AGREEMENT,
 )
 from ...model.llm_ocr_config import LlmOcrConfig
-from ...model.llm_ocr_response_error import LlmOcrResponseError
+from ...model.llm_ocr_response_error import (
+    LlmOcrResponseError,
+    RepeatedOcrOutput,
+    TruncatedOcrOutput,
+)
 from ...model.metadata import BoundingBox, TextMetadata, TextSpan
 from ...model.ocr_config import OCRConfig
 from ...model.ocr_result import OcrResult
@@ -151,13 +157,7 @@ class LlmOcrProvider(OcrProvider):
         bands = page_bands(page_bounds)
         try:
             band_spans = [
-                self._read_image(
-                    self._render_page_image(page, ocr_config, band, self._config.model),
-                    ocr_config.ocr_language.ocr_code,
-                    band,
-                    page_number,
-                    band_position=(index, len(bands)),
-                )
+                self._read_band(page, ocr_config, band, page_number, (index, len(bands)))
                 for index, band in enumerate(bands, start=1)
             ]
         except LlmOcrResponseError as error:
@@ -413,6 +413,58 @@ class LlmOcrProvider(OcrProvider):
                 clip=None if clip == page.rect else clip,
             )
 
+    def _read_band(
+        self,
+        page: pymupdf.Page,
+        config: OCRConfig,
+        band: BoundingBox,
+        page_number: int,
+        position: tuple[int, int],
+    ) -> list[TextMetadata]:
+        image = self._render_page_image(page, config, band, self._config.model)
+        language = config.ocr_language.ocr_code
+        try:
+            return self._read_image(
+                image, language, band, page_number, band_position=position
+            )
+        except RepeatedOcrOutput:
+            logger.warning(
+                "OCR repetition page: %s band: %s; retrying with correction",
+                page_number,
+                position[0],
+            )
+
+        def corrected(
+            url: str, bounds: BoundingBox, part: tuple[int, int]
+        ) -> list[TextMetadata]:
+            response = self._request_image(
+                url, language, bounds, LLM_OCR_REPEAT_CORRECTION, part
+            )
+            return _parse_image_response(response, bounds)
+
+        try:
+            return corrected(image, band, position)
+        except LlmOcrResponseError as error:
+            if not error.retryable and not isinstance(
+                error, (RepeatedOcrOutput, TruncatedOcrOutput)
+            ):
+                raise
+            logger.warning(
+                "OCR correction failed page: %s band: %s; splitting once",
+                page_number,
+                position[0],
+            )
+        parts = page_bands(band, force=True)
+        readings = [
+            corrected(
+                self._render_page_image(page, config, part, self._config.model),
+                part,
+                (index, len(parts)),
+            )
+            for index, part in enumerate(parts, 1)
+        ]
+        return merge_band_spans(band, parts, readings)
+
     def _read_image(
         self,
         image_url: str,
@@ -470,7 +522,19 @@ class LlmOcrProvider(OcrProvider):
             page_width=page_bounds.width,
             page_height=page_bounds.height,
         )
-        return complete(
+        previous = ""
+        run_length = 0
+
+        def check_repetition(text: str) -> None:
+            nonlocal previous, run_length
+            for character in text:
+                run_length = run_length + 1 if character == previous else 1
+                previous = character
+                if run_length >= LLM_OCR_REPEAT_LIMIT and not character.isspace():
+                    raise RepeatedOcrOutput()
+
+        streaming = self._config.model.startswith("deepseek/")
+        response = complete(
             self._config,
             [
                 {"role": "system", "content": LLM_OCR_SYSTEM_PROMPT},
@@ -488,7 +552,13 @@ class LlmOcrProvider(OcrProvider):
             response_format=response_format,
             disable_thinking=True,
             purpose=LlmPurpose.OCR,
+            on_text=check_repetition if streaming else None,
         )
+        if not streaming and response.choices:
+            content = response.choices[0].message.content
+            if isinstance(content, str):
+                check_repetition(content)
+        return response
 
 
 def _read_issue(
@@ -545,7 +615,7 @@ def _response_content(response: ModelResponse) -> str:
         raise LlmOcrResponseError("model returned no choices")
     choice = response.choices[0]
     if choice.finish_reason in {"length", "max_tokens"}:
-        raise LlmOcrResponseError(
+        raise TruncatedOcrOutput(
             "response reached the output token limit; increase "
             "ocr.llm_ocr.max_output_tokens",
             retryable=False,

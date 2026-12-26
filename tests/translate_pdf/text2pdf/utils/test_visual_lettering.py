@@ -1098,3 +1098,25 @@ def test_erasing_a_scan_removes_its_hidden_text_only_there() -> None:
     shown = page.get_pixmap(clip=pymupdf.IRect(42, 42, 58, 58))
     assert min(shown.samples) > 190
     document.close()
+
+
+@pytest.mark.parametrize("minimum_scale", [0.0, 0.9633709016393441])
+def test_exact_fit_survives_reciprocal_rounding(minimum_scale: float) -> None:
+    # Four lines at this height fit exactly at the lower scale bound.
+    placement = replace(
+        _placement(box=BoundingBox(10, 10, 80, 27.6)), line_height=1.15
+    )
+    config = Text2PdfConfig(box_padding_rem=0, font_size=6.228130816272269)
+    with pymupdf.open() as document:
+        page = document.new_page()
+        size = visual_lettering._insert_lettering(
+            page,
+            placement,
+            "Test\nTest\nTest\nTest",
+            (_font(),),
+            config,
+            minimum_scale=minimum_scale,
+        )
+        assert size > 0
+        assert size >= minimum_scale * config.font_size - 1e-12
+        assert page.get_text().count("Test") == 4

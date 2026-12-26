@@ -93,6 +93,10 @@ def _write_lettering_story(
     if document is None:
         raise ValueError("Cannot insert lettering on an orphan page")
     first_new_xref = document.xref_length()
+    # PyMuPDF fits against 1 / scale_low, then inverts that bound again.
+    # At an exact fit the round trip can land one ULP below the input.
+    if minimum_scale > 0:
+        minimum_scale = min(minimum_scale, 1 / (1 / minimum_scale))
     spare_height, scale = page.insert_htmlbox(
         rect,
         SubsetStory(html=html, user_css="body {margin:1px;}" + css, archive=archive),

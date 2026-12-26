@@ -7,6 +7,14 @@ PAGE_BATCH_SIZE = 4
 MAX_IN_FLIGHT_BATCHES_PER_WORKER = 2
 DEFAULT_LLM_OCR_MODEL = "ollama_chat/gemma4:12b"
 LLM_OCR_MAX_RESPONSE_ATTEMPTS = 2
+LLM_OCR_REPEAT_LIMIT = 128
+LLM_OCR_REPEAT_CORRECTION = (
+    "\nThe previous response repeated a character indefinitely. "
+    "Represent each decorative dotted leader between an entry and its page "
+    "number with one ellipsis. Keep every entry, number, meaningful punctuation "
+    "and sound effect exactly as printed. Report each region once with its "
+    "original bounding box. Stop after the last visible region."
+)
 LLM_OCR_NORMALIZED_PAGE_SIZE = 1000.0
 # Grouping of vertically printed text, such as Japanese, into one entry per block.
 VERTICAL_LINE_MINIMUM_ASPECT = 1.2
