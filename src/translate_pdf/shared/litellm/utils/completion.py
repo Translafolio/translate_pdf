@@ -1,6 +1,8 @@
+from collections.abc import Callable
 from typing import cast
 
 import litellm
+from litellm.litellm_core_utils.streaming_handler import CustomStreamWrapper
 from litellm.types.llms.openai import AllMessageValues
 
 from ..model.completion_options import CompletionOptions
@@ -32,6 +34,7 @@ def complete(
     *,
     disable_thinking: bool = False,
     purpose: LlmPurpose | None = None,
+    on_text: Callable[[str], None] | None = None,
 ) -> litellm.ModelResponse:
     """Make a stateless request, leaving omitted token limits to the provider.
 
@@ -70,11 +73,26 @@ def complete(
         api_key=config.api_key,
         messages=messages,
         response_format=response_format,
-        stream=False,
+        stream=on_text is not None,
+        stream_options={"include_usage": True} if on_text else None,
         num_retries=0,
         drop_params=True,
         **options,
     )
+    if on_text is not None and isinstance(response, CustomStreamWrapper):
+        chunks = []
+        try:
+            for chunk in response:
+                chunks.append(chunk)
+                if chunk.choices and (text := chunk.choices[0].delta.content):
+                    on_text(text)
+        except Exception:
+            # Aborted streams normally never receive the final usage chunk.
+            record_completion_usage(None, purpose)
+            raise
+        finally:
+            response.close()
+        response = litellm.stream_chunk_builder(chunks)
     if not isinstance(response, litellm.ModelResponse):
         raise TypeError("The LLM provider returned an unexpected response type")
     record_completion_usage(cast(CompletionResponse, response).usage, purpose)

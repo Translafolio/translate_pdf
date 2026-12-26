@@ -26,13 +26,13 @@ class _Candidate:
     clearance: float
 
 
-def page_bands(page: BoundingBox) -> tuple[BoundingBox, ...]:
+def page_bands(page: BoundingBox, *, force: bool = False) -> tuple[BoundingBox, ...]:
     """Split a long page into overlapping bands along its longer side."""
     vertical = page.height >= page.width
     long_side, short_side = (
         (page.height, page.width) if vertical else (page.width, page.height)
     )
-    if long_side < LLM_OCR_BAND_MINIMUM_ASPECT * short_side:
+    if not force and long_side < LLM_OCR_BAND_MINIMUM_ASPECT * short_side:
         return (page,)
     overlap = LLM_OCR_BAND_OVERLAP * long_side
     length = (long_side + (LLM_OCR_BAND_COUNT - 1) * overlap) / LLM_OCR_BAND_COUNT

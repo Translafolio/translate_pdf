@@ -109,3 +109,44 @@ def test_complete_passes_a_client_only_for_custom_connection_rules(
 
     assert "client" not in calls[0]
     assert calls[1]["client"] is client
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_stream_closes_and_records_usage_on_completion_or_abort(monkeypatch: pytest.MonkeyPatch, cancel: bool) -> None:
+    from types import SimpleNamespace
+
+    from translate_pdf.shared.litellm.utils.token_usage import track_token_usage
+
+    class Stream:
+        closed = False
+
+        def __iter__(self):
+            yield SimpleNamespace(choices=[])
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="abc"))])
+            if cancel:
+                pytest.fail("consumed the stream after cancellation")
+
+        def close(self):
+            self.closed = True
+
+    stream = Stream()
+    monkeypatch.setattr(completion, "CustomStreamWrapper", Stream)
+    monkeypatch.setattr(completion.litellm, "completion", lambda **options: stream)
+    response = completion.litellm.ModelResponse(usage=completion.litellm.Usage(prompt_tokens=5, completion_tokens=1))
+    monkeypatch.setattr(completion.litellm, "stream_chunk_builder", lambda chunks: response)
+
+    def observe(text: str) -> None:
+        assert text == "abc"
+        if cancel:
+            raise ValueError("aborted")
+
+    config = LlmConfig("deepseek/model")
+    with track_token_usage() as usage:
+        if cancel:
+            with pytest.raises(ValueError, match="aborted"):
+                completion.complete(config, [], SCHEMA, on_text=observe)
+        else:
+            assert completion.complete(config, [], SCHEMA, on_text=observe) is response
+    assert stream.closed
+    assert usage.snapshot()["calls"] == 1
+    assert usage.snapshot()["reportedCalls"] == int(not cancel)
