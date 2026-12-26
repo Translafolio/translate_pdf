@@ -21,7 +21,7 @@ class LlmConfig:
         max_output_tokens: Optional model output limit.
         api_key: Optional provider credential, excluded from repr and metadata.
         verify_tls: Whether the endpoint's TLS certificate is checked. Turning it
-            off exposes the credential and page content to interception.
+            off permits public HTTP and risks exposing credentials and page content.
         follow_redirects: Whether the endpoint may redirect requests elsewhere.
     """
 
@@ -40,7 +40,7 @@ class LlmConfig:
         _validate_required_text("model", self.model)
         if self.api_base is not None:
             _validate_required_text("api_base", self.api_base)
-            _validate_api_base(self.api_base)
+            _validate_api_base(self.api_base, verify_tls=self.verify_tls)
         if self.api_key is not None and (
             not isinstance(self.api_key, str) or not self.api_key.strip()
         ):
@@ -88,8 +88,8 @@ def _validate_required_text(setting_name: str, value: str) -> None:
         raise ValueError(f"{setting_name} must be a non-empty string")
 
 
-def _validate_api_base(value: str) -> None:
-    """Require TLS for public endpoints while supporting private LLM servers."""
+def _validate_api_base(value: str, *, verify_tls: bool) -> None:
+    """Require HTTPS for public endpoints unless verification is explicitly off."""
     try:
         endpoint = urlsplit(value)
         host = endpoint.hostname
@@ -118,10 +118,10 @@ def _validate_api_base(value: str) -> None:
         or (port is not None and not 1 <= port <= 65535)
         or endpoint.username is not None
         or endpoint.password is not None
-        or (endpoint.scheme == "http" and not private_host)
+        or (endpoint.scheme == "http" and verify_tls and not private_host)
     ):
         raise ValueError(
-            "api_base must use HTTPS for public hosts and cannot contain credentials"
+            "api_base cannot include credentials or use public HTTP with TLS verification"
         )
 
 
