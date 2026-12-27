@@ -273,3 +273,10 @@ def test_compact_json_and_error_models() -> None:
     assert TranslationResponseError("bad", retryable=False).retryable is False
     assert LlmOcrResponseError("bad", retryable=False, fallbackable=True).fallbackable
     assert LlmOcrResponseError("bad").retryable
+
+
+def test_public_http_requires_explicit_opt_out() -> None:
+    endpoint = "http://example.org/v1"
+    with pytest.raises(ValueError):
+        LlmConfig("model", api_base=endpoint)
+    assert LlmConfig("model", api_base=endpoint, verify_tls=False).resolved_api_base == endpoint
