@@ -27,6 +27,7 @@ def test_accepts_uppercase_pdf_without_optional_metadata(
         ("empty.pdf", b"", "must not be empty"),
         ("renamed.pdf", b"plain text", "invalid PDF signature"),
         ("truncated.pdf", b"%PDF-1.7\n", "missing or invalid end marker"),
+        ("padded.pdf", b"%PDF-1.7 \t\r\n", "missing or invalid end marker"),
     ],
 )
 def test_rejects_invalid_files_before_opening_the_parser(

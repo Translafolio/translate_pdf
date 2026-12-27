@@ -713,3 +713,40 @@ def test_repetition_recovery_is_bounded_and_respects_filter(monkeypatch: pytest.
     with pytest.raises(LlmOcrResponseError, match="filtered" if filtered else "repeated") as error:
         provider._read_band(FakePage(), OCRConfig(), BoundingBox(0, 0, 100, 100), 10, (1, 1))
     assert not error.value.fallbackable
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_truncated_band_splits_once(monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(model="other/model"))
+    truncated = _response("{}", "length")
+    responses = iter([truncated, truncated] if fails else [truncated, _valid_response(), _valid_response()])
+    monkeypatch.setattr(llm_module, "complete", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    band = BoundingBox(0, 0, 110, 100)
+    if fails:
+        with pytest.raises(LlmOcrResponseError, match="after splitting") as error:
+            provider._read_band(FakePage(), OCRConfig(), band, 1, (1, 1))
+        assert error.value.fallbackable and not error.value.retryable
+    else:
+        spans = provider._read_band(FakePage(), OCRConfig(), band, 1, (1, 1))
+        assert [span.bounding_box.x for span in spans] == [0, 44]
+
+
+@pytest.mark.parametrize("model", ["ollama/model", "ollama_chat/model", "other/model"])
+def test_only_ollama_recovers_token_repeat_abort(monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+    provider = LlmOcrProvider(LlmOcrConfig(model=model))
+    attempts = iter([1, 2])
+
+    def respond(*args, **kwargs):
+        if next(attempts) == 1:
+            raise llm_module.InternalServerError("token repeat limit reached", model.split("/")[0], model)
+        return _valid_response()
+
+    monkeypatch.setattr(llm_module, "complete", respond)
+    monkeypatch.setattr(provider, "_render_page_image", lambda *args: "image")
+    band = BoundingBox(0, 0, 110, 100)
+    if model == "other/model":
+        with pytest.raises(llm_module.InternalServerError):
+            provider._read_band(FakePage(), OCRConfig(), band, 1, (1, 1))
+    else:
+        assert provider._read_band(FakePage(), OCRConfig(), band, 1, (1, 1))[0].text == "ok"
