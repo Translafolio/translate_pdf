@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pymupdf
 from litellm import ModelResponse
-from litellm.exceptions import APIError
+from litellm.exceptions import APIError, InternalServerError
 
 from ....shared.document.model.document_type import DocumentType
 from ....shared.image.utils.llm_image import (
@@ -558,26 +558,34 @@ class LlmOcrProvider(OcrProvider):
                     raise RepeatedOcrOutput()
 
         streaming = self._config.model.startswith("deepseek/")
-        response = complete(
-            self._config,
-            [
-                {"role": "system", "content": LLM_OCR_SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": request_prompt + self._glossary_hint + correction,
-                        },
-                        llm_image_part(image_url, self._config.model),
-                    ],
-                },
-            ],
-            response_format=response_format,
-            disable_thinking=True,
-            purpose=LlmPurpose.OCR,
-            on_text=check_repetition if streaming else None,
-        )
+        try:
+            response = complete(
+                self._config,
+                [
+                    {"role": "system", "content": LLM_OCR_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": request_prompt + self._glossary_hint + correction,
+                            },
+                            llm_image_part(image_url, self._config.model),
+                        ],
+                    },
+                ],
+                response_format=response_format,
+                disable_thinking=True,
+                purpose=LlmPurpose.OCR,
+                on_text=check_repetition if streaming else None,
+            )
+        except InternalServerError as error:
+            # Ollama can abort a loop before returning any response text.
+            if self._config.model.startswith(("ollama/", "ollama_chat/")) and (
+                "token repeat limit reached" in str(error)
+            ):
+                raise RepeatedOcrOutput() from error
+            raise
         if not streaming and response.choices:
             content = response.choices[0].message.content
             if isinstance(content, str):
