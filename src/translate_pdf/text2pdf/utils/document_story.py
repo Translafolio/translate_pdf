@@ -300,3 +300,8 @@ def _place_formulas(
         )
         number += 1
     return number
+
+
+def styled_lines(text: str) -> str:
+    """Keep explicit line breaks and supported inline styles in a manual box."""
+    return "<br>".join(_styled_html(text).splitlines())
