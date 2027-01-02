@@ -16,6 +16,7 @@ from translate_pdf.shared.litellm.model.llm_config import LlmConfig
 from translate_pdf.shared.litellm.utils.token_usage import empty_token_usage
 from translate_pdf.text2pdf.model.font_asset import FontAsset
 from translate_pdf.text2pdf.model.line_span import LineSpan
+from translate_pdf.text2pdf.model.manual_box import ManualBox
 from translate_pdf.text2pdf.model.pillow_font_metrics import PillowFontMetrics
 from translate_pdf.text2pdf.model.resolved_font import ResolvedFont
 from translate_pdf.text2pdf.model.text2pdf_config import Text2PdfConfig
@@ -605,6 +606,52 @@ def test_render_translated_pdf_routes_pages_and_reports_plans(
         on_page_plan=lambda number, plan: text_plans.append(plan),
     )
     assert text_plans[0]["mode"] == "text"
+
+
+def test_render_translated_pdf_moves_a_passage_and_preserves_original_lettering(
+    tmp_path: Path,
+) -> None:
+    source_pdf = tmp_path / "source.pdf"
+    with pymupdf.open() as document:
+        page = document.new_page(width=250, height=150)
+        page.draw_rect((12, 12, 100, 40), fill=(0.5, 0.6, 0.7))
+        page.insert_text((20, 30), "Moved source")
+        page.insert_text((20, 70), "Kept source")
+        document.save(source_pdf)
+    source = PageMetadata(
+        1,
+        [
+            _metadata("Moved source", x=15, y=15, width=80, height=20),
+            _metadata("Kept source", x=15, y=55, width=80, height=20),
+        ],
+    )
+    translation = TranslatedPageMetadata(
+        1,
+        [_translated("Moved source", "Moved translation"), _translated("Kept source", "Kept translation")],
+    )
+    moved = BoundingBox(115, 25, 115, 55)
+    boxes = [
+        ManualBox(0, moved, "<b>Hola & amigo</b>\nSegunda línea", None, 1, 0.5, 14, "Times-BoldItalic"),
+        ManualBox(1, source.text[1].bounding_box, "Hidden translation", "#ffffff", 1, 1, 14, "", True),
+    ]
+
+    rendered = render_pdf.render_translated_pdf(
+        source_pdf,
+        tmp_path / "rendered.pdf",
+        _ocr_run(source),
+        _translation_run(translation),
+        Text2PdfConfig(),
+        manual_boxes={1: boxes},
+    )
+
+    with pymupdf.open(stream=rendered.content, filetype="pdf") as document:
+        page = document[0]
+        assert page.get_text().splitlines() == ["Kept source", "Hola & amigo", "Segunda línea"]
+        [lettering] = page.search_for("Hola & amigo")
+        assert lettering.x0 == pytest.approx(moved.x)
+        assert moved.y < lettering.y1 < moved.y + moved.height
+        assert [drawing["rect"] for drawing in page.get_drawings()] == [pymupdf.Rect(12, 12, 100, 40)]
+        assert any(trace["opacity"] == pytest.approx(0.5) for trace in page.get_texttrace())
 
 
 def test_render_translated_pdf_validates_pages_and_cleans_failed_exports(

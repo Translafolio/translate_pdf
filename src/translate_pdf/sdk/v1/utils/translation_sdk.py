@@ -108,6 +108,7 @@ from ..model.text_block import TextBlock
 from ..model.text_edit import TextEdit
 from ..model.text_extraction import PageText, TextExtraction
 from ..model.translation_result import TranslationResult
+from .manual_boxes import manual_boxes_by_page
 
 
 class TranslationSDK:
@@ -517,6 +518,7 @@ class TranslationSDK:
                         self._config.translation,
                         document_type=self._config.ocr.document_type,
                         layout_config=self._config.ocr.llm_ocr,
+                        manual_boxes=manual_boxes_by_page(run, edits),
                         on_page_plan=lambda page, _: progress.complete_page(page),
                     )
                     if step_pages is not None and base_pdf is not None:
@@ -815,6 +817,8 @@ def _edits_by_span(
     found: dict[tuple[int, int], str] = {}
     for edit in edits:
         step_page = run.step_page(edit.page)
+        if edit.index is None:
+            continue
         key = (step_page or 0, edit.index)
         stored = spans.get(key)
         source_text = None if stored is None else stored.source_text
