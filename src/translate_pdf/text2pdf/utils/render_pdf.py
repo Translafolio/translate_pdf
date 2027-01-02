@@ -28,6 +28,7 @@ from ..model.constant import (
 )
 from ..model.font_asset import FontAsset
 from ..model.font_recommendation import FontRecommendation
+from ..model.manual_box import ManualBox
 from ..model.prepared_line import PreparedLine
 from ..model.rendered_pdf import RenderedPdf
 from ..model.resolved_font import ResolvedFont
@@ -40,6 +41,7 @@ from .document_rendering import render_document_page
 from .error_details import describe_text2pdf_error
 from .font_assets import load_font_assets
 from .font_evaluator import evaluate_page_fonts, resolve_font_llm_config
+from .manual_boxes import draw_boxes, reserve_boxes
 from .text_line_grouping import (
     _build_text_lines,
     _combine_line,
@@ -76,6 +78,7 @@ def render_translated_pdf(
     layout_config: LlmConfig | None = None,
     layout_cache_enabled: bool = True,
     on_page_plan: Callable[[int, dict[str, object]], None] | None = None,
+    manual_boxes: dict[int, list[ManualBox]] | None = None,
 ) -> RenderedPdf:
     _validate_render_steps(ocr_metadata, translation_metadata)
     if translation_config is None:
@@ -112,6 +115,9 @@ def render_translated_pdf(
                 page = _load_render_page(document, page_number)
                 ocr_page = ocr_pages[page_number]
                 _validate_page_translation(ocr_page, translated_page, page_number)
+                boxes = (manual_boxes or {}).get(page_number, [])
+                if boxes:
+                    ocr_page, translated_page = reserve_boxes(page, ocr_page, translated_page, boxes)
                 plan, unchanged, font_assets = _build_page_plan(
                     document,
                     page,
@@ -126,6 +132,9 @@ def render_translated_pdf(
                     layout_cache_enabled,
                     measured_boxes=measured_boxes,
                 )
+                if boxes:
+                    draw_boxes(page, boxes)
+                    unchanged = False
                 page_plans[page_number] = plan
                 if on_page_plan is not None:
                     phase = "persist page plan"

@@ -46,6 +46,7 @@ from translate_pdf.shared.series.model.series import Series
 from translate_pdf.shared.series.model.series_entry import SeriesEntry
 from translate_pdf.shared.series.model.series_match import SeriesMatch
 from translate_pdf.shared.series.model.series_match_source import SeriesMatchSource
+from translate_pdf.text2pdf.model.manual_box import ManualBox
 from translate_pdf.text2pdf.model.rendered_pdf import RenderedPdf
 from translate_pdf.text2pdf.model.rendered_run import RenderedRun
 from translate_pdf.text2pdf.model.run_page_selection import RunPageSelection
@@ -786,6 +787,7 @@ class _Renderer:
         self.translations: list[TranslationMetadata] = []
         self.ocr_pages: list[list[int]] = []
         self.redraw_unchanged: list[bool] = []
+        self.manual_boxes: list[dict[int, list[ManualBox]]] = []
 
     def __call__(self, *args: object, **kwargs: object) -> RenderedPdf:
         ocr = cast(Ocr2PdfMetadata, args[2])
@@ -794,6 +796,7 @@ class _Renderer:
         self.ocr_pages.append([page.page for page in ocr.data])
         self.translations.append(translation)
         self.redraw_unchanged.append(config.redraw_unchanged)
+        self.manual_boxes.append(cast(dict[int, list[ManualBox]], kwargs["manual_boxes"]))
         on_page_plan = cast(Callable[[int, object], None], kwargs["on_page_plan"])
         for page in translation.data:
             record_completion_usage(None, LlmPurpose.LAYOUT)
@@ -842,6 +845,7 @@ def test_render_pdf_draws_every_page_with_the_edits(
     ]
     assert renderer.ocr_pages == [[1, 2]]
     assert renderer.redraw_unchanged == [False]
+    assert renderer.manual_boxes == [{}]
     assert [(event.kind, event.page, event.total_pages) for event in events] == [
         (RunEventKind.STEP_STARTED, None, 2),
         (RunEventKind.PAGE_COMPLETED, 4, 2),
@@ -851,6 +855,66 @@ def test_render_pdf_draws_every_page_with_the_edits(
     assert {event.step for event in events} == {RunStep.RENDERING}
     assert [[used.calls for used in event.token_usage] for event in events] == [[], [1], [2], [2]]
     assert events[-1].token_usage == (LlmUsage(LlmPurpose.LAYOUT, 0, 0, 2, 0),)
+
+
+def test_render_pdf_maps_manual_box_edits_to_step_pages(
+    monkeypatch: pytest.MonkeyPatch, pdf_content: bytes
+) -> None:
+    run = _edited_run(pdf_content)
+    run.translation.data[1].text[0] = replace(
+        run.translation.data[1].text[0], font_family="Times-Bold"
+    )
+    renderer = _Renderer(b"%PDF")
+    _patch_rendering(monkeypatch, run, renderer)
+    edits = [
+        TextEdit(
+            4,
+            0,
+            "Hello",
+            "Qué tal",
+            bbox=(12, 14, 108, 40),
+            background_enabled=False,
+            background_opacity=0,
+            text_opacity=0.5,
+            font_size=18,
+        ),
+        TextEdit(6, None, "", "Nueva caja", bbox=(20, 30, 80, 20)),
+        TextEdit(6, 0, "Yes", "Sí", show_original=True),
+        TextEdit(4, 1, "Bye", "Chao", background_color="#ab3212"),
+    ]
+
+    _sdk().render_pdf(pdf_content, "key", edits)
+
+    assert renderer.manual_boxes == [
+        {
+            1: [
+                ManualBox(0, BoundingBox(12, 14, 108, 40), "Qué tal", None, 0, 0.5, 18, ""),
+                ManualBox(1, BoundingBox(1, 2, 3, 4), "Chao", "#ab3212", 1, 1, 9, ""),
+            ],
+            2: [
+                ManualBox(None, BoundingBox(20, 30, 80, 20), "Nueva caja", "#ffffff", 1, 1, 12, ""),
+                ManualBox(0, BoundingBox(1, 2, 3, 4), "Sí", "#ffffff", 1, 1, 9, "Times-Bold", True),
+            ],
+        }
+    ]
+    assert [len(page.text) for page in renderer.translations[0].data] == [2, 1]
+
+
+@pytest.mark.parametrize(("selected", "page"), [((4, 6), 5), (None, 3)])
+def test_render_pdf_rejects_new_boxes_on_untranslated_pages(
+    monkeypatch: pytest.MonkeyPatch,
+    pdf_content: bytes,
+    selected: tuple[int, ...] | None,
+    page: int,
+) -> None:
+    renderer = _Renderer(b"%PDF")
+    _patch_rendering(monkeypatch, _edited_run(pdf_content, selected), renderer)
+    edit = TextEdit(page, None, "", "Nueva caja", bbox=(20, 30, 80, 20))
+
+    with pytest.raises(ValueError, match=f"No translation for page {page}"):
+        _sdk().render_pdf(pdf_content, "key", [edit])
+
+    assert renderer.translations == []
 
 
 def test_render_pdf_splices_chosen_pages_into_the_stored_pdf(
